@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Correo de quien entra, en minúsculas
+    function email() { return request.auth.token.email.lower(); }
+    function registrado() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/usuarios/$(email()));
+    }
+    function editor() {
+      return registrado()
+        && get(/databases/$(database)/documents/usuarios/$(email())).data.rol == 'editor';
+    }
+
+    // Lista de usuarios: cada quien solo lee su propio registro.
+    // Se administra a mano desde la consola de Firebase.
+    match /usuarios/{correo} {
+      allow read: if request.auth != null && correo == email();
+      allow write: if false;
+    }
+
+    // Datos (rti, ruteros, params): leen los registrados, escriben los editores.
+    match /{coleccion}/{resto=**} {
+      allow read: if coleccion != 'usuarios' && registrado();
+      allow write: if coleccion != 'usuarios' && editor();
+    }
+  }
+}
