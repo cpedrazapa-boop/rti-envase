@@ -314,7 +314,8 @@ function sapNum(v){if(typeof v==='number')return v;let s=String(v||'').trim();if
 function sapDate(v){if(v instanceof Date)return `${v.getFullYear()}-${String(v.getMonth()+1).padStart(2,'0')}-${String(v.getDate()).padStart(2,'0')}`;if(typeof v==='number'){const d=new Date(Math.round((v-25569)*864e5));return d.toISOString().slice(0,10);}const m=String(v||'').trim().match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:'';}
 function rowsFromTable(table){// table: array de arrays
   const hi=table.findIndex(r=>r.some(c=>nk(c)==='cmv')&&r.some(c=>nk(c)==='material'));if(hi<0)return null;
-  const ix=idx(table[hi]);if(ix.und<0||ix.f<0||ix.cli<0)return null;const out=[];
+  const ix=idx(table[hi]);const falta=[['cli','Cliente'],['und','Ctd.en UME'],['f','Fe.contab.'],['doc','Doc.mat.']].filter(([k])=>ix[k]<0).map(x=>x[1]);
+  if(falta.length)throw new Error(`este RTI no trae la columna ${falta.join(', ')}. Descárgalo de SAP con la disposición que incluye Cliente (la misma del primer RTI).`);const out=[];
   for(const r of table.slice(hi+1)){const cmv=String(r[ix.cmv]??'').trim();if(!/^\d{3}$/.test(cmv))continue;
     const o={f:sapDate(r[ix.f]),cmv};for(const k of ['us','hora','ce','alm','ref','mat','doc','cab','cli'])o[k]=ix[k]>=0?String(r[ix[k]]??'').trim().replace(/\t/g,' '):'';
     o.und=sapNum(r[ix.und]);o.imp=ix.imp>=0?sapNum(r[ix.imp]):0;if(o.f&&o.cli)out.push(o);}
