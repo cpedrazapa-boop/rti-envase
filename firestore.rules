@@ -6,7 +6,8 @@ service cloud.firestore {
     function email() { return request.auth.token.email.lower(); }
     function registrado() {
       return request.auth != null
-        && request.auth.token.email_verified == true
+        && (request.auth.token.email_verified == true
+            || request.auth.token.firebase.sign_in_provider == 'password')
         && exists(/databases/$(database)/documents/usuarios/$(email()));
     }
     function editor() {

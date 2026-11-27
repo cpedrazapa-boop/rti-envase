@@ -26,6 +26,17 @@ Para quitar el acceso, se borra el documento de esa persona.
 ### 3. Dominio autorizado
 Firebase → **Authentication → Configuración → Dominios autorizados** → agregar `cpedrazapa-boop.github.io`.
 
+### 5. Usuario de solo consulta (sin correo)
+Para que alguien entre solo a ver, con **usuario + clave de 4 dígitos**:
+1. Firebase → **Authentication → Método de acceso** → activar **Correo electrónico/contraseña**.
+2. Firebase → **Authentication → Usuarios → Agregar usuario**:
+   - Correo: `USUARIO@rti-envase.app` (ej. `visualizacion@rti-envase.app`).
+   - Contraseña: `rti-` seguido de los 4 dígitos (ej. para la clave 4821 → `rti-4821`).
+3. Firestore → `usuarios` → documento con ID `USUARIO@rti-envase.app`, campo `rol` = `lector`.
+4. En la página, esa persona escribe solo el usuario (ej. `visualizacion`) y los 4 dígitos.
+
+Para cambiar la clave: Authentication → Usuarios → ⋮ → Restablecer contraseña (o borrar y crear de nuevo).
+
 ### 4. Primera carga
 Entrar a la página como editor y arrastrar:
 1. **Libro 1** (materiales de envase y maestro de clientes).
