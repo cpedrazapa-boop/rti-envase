@@ -98,7 +98,7 @@ tr.gt td{font-weight:700;border-top:2px solid var(--ink)}
 .semc{font-weight:500;font-size:13px;margin-left:10px;white-space:nowrap}
 .chip{min-height:38px;padding:0 12px;border-radius:20px;background:var(--panel);color:var(--ink);border:1px solid var(--line);font-size:14px}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.chip b{margin-left:4px}.sp{flex:1}
+.chip b{margin-left:4px}.seg{font-size:13px;color:var(--mute);min-width:70px}.sp{flex:1}
 .canalbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px}
 table.nw td{white-space:nowrap}td.d{white-space:nowrap}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:9.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:9em;margin-inline-start:-9em;color:var(--mute);font-size:12px}.stack td:empty{display:none}.stack td.n{text-align:start}}
@@ -428,7 +428,8 @@ function renderCanal(){
     if(!mCl.length)continue;all.push(...mCl);const mkk='m:'+mk,mOpen=!closedM.has(mkk);
     html+=`<tr class="g1" data-tg="${esc(mkk)}"><td colspan="3"><span class="tw">${mOpen?'▾':'▸'}</span>${esc(mesName)}</td>${tots(sumG(mCl))}</tr>`+(mOpen?mHtml:'');}
   const chip=(v,l,n)=>`<button class="chip${semF===v?' on':''}" data-sem="${v}">${l}${n!=null?` <b>${fmt(n)}</b>`:''}</button>`;
-  $('view').innerHTML=`<div class="canalbar">${chip('','Todos',cnt.r+cnt.a+cnt.v)}${chip('r',dot('r')+'Debe unidades',cnt.r)}${chip('a',dot('a')+'Cumple unidades, no 1 a 1',cnt.a)}${chip('v',dot('v')+'Cumple 1 a 1',cnt.v)}${chip('ra','Rojo + amarillo',cnt.r+cnt.a)}<span class="sp"></span><button class="chip" id="cOpen">Abrir canales</button><button class="chip" id="cOpenK">Abrir clientes</button><button class="chip" id="cClose">Cerrar todo</button></div>`+
+  const cv=$('fPmo').value,cchip=(v,l)=>`<button class="chip${cv===v?' on':''}" data-canal="${v}">${l}</button>`;
+  $('view').innerHTML=`<div class="canalbar"><span class="seg">Canal</span>${cchip('','Todos')}${cchip('no','TAT')}${cchip('si','SOCIOS')}</div><div class="canalbar" style="padding-top:0"><span class="seg">Semáforo</span>${chip('','Todos',cnt.r+cnt.a+cnt.v)}${chip('r',dot('r')+'Debe unidades',cnt.r)}${chip('a',dot('a')+'Cumple unidades, no 1 a 1',cnt.a)}${chip('v',dot('v')+'Cumple 1 a 1',cnt.v)}${chip('ra','Rojo + amarillo',cnt.r+cnt.a)}<span class="sp"></span><button class="chip" id="cOpen">Abrir canales</button><button class="chip" id="cOpenK">Abrir clientes</button><button class="chip" id="cClose">Cerrar todo</button></div>`+
    (all.length?`<div class="scroll"><table class="pv"><thead><tr>${[['nom','Mes / Canal / Cliente'],['pl','Placa'],['txt','Envase'],['ven','Venta','n'],['ret','Retorno','n'],['tot','Total general','n'],['cajas','Cajas','n']].map(([k,l,n])=>`<th class="${n||''} srt${cSort.k===k?' on':''}" data-cs="${k}" title="Ordenar">${esc(l)} <span class="ar">${cSort.k===k?(cSort.dir>0?'▲':'▼'):'⇅'}</span></th>`).join('')}</tr></thead><tbody>${html}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(all))}</tr></tbody></table></div><p class="note">Semáforo por cliente: ${dot('v')}verde = devolvió cada referencia completa (1 a 1) · ${dot('a')}amarillo = el total de unidades cuadra, pero falta alguna referencia · ${dot('r')}rojo = debe unidades. Toca un cliente para ver sus envases; toca un título para ordenar. TAT = No PMO, SOCIOS = PMO (Libro 2).</p>`:'<div class="empty">Nada coincide con los filtros.</div>');
 }
 function renderAdmin(){
@@ -471,6 +472,7 @@ $('bExport').addEventListener('click',()=>{if(view==='canal'){const cols=[['mes'
 $('view').addEventListener('click',async e=>{
   const cs=e.target.closest('th[data-cs]');if(cs){const k=cs.dataset.cs;cSort=cSort.k===k?{k,dir:-cSort.dir}:{k,dir:['ven','tot','cajas'].includes(k)?1:(k==='ret'?-1:1)};renderCanal();return;}
   const tg=e.target.closest('tr[data-tg]');if(tg){const k=tg.dataset.tg;if(k[0]==='m'){closedM.has(k)?closedM.delete(k):closedM.add(k);}else{const S=k[0]==='k'?openK:openC;S.has(k)?S.delete(k):S.add(k);}renderCanal();return;}
+  const cb=e.target.closest('[data-canal]');if(cb){$('fPmo').value=cb.dataset.canal;refresh();return;}
   const sb=e.target.closest('[data-sem]');if(sb){semF=sb.dataset.sem;renderCanal();return;}
   if(e.target.id==='cOpen'||e.target.id==='cOpenK'){const t=canalData();for(const [mk,m] of t){closedM.delete('m:'+mk);for(const [cn,c] of m){openC.add('c:'+mk+'|'+cn);if(e.target.id==='cOpenK')for(const cli of c.keys())openK.add('k:'+mk+'|'+cn+'|'+cli);}}renderCanal();return;}
   if(e.target.id==='cClose'){openC.clear();openK.clear();renderCanal();return;}
