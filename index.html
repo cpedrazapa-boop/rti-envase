@@ -122,6 +122,7 @@ tr.click{cursor:pointer}
 #gate #pPin{letter-spacing:.6em;font-variant-numeric:tabular-nums;text-align:center;font-size:24px;min-height:54px}
 #gate .orl{display:flex;align-items:center;gap:10px;color:#8d978f;font-size:13px}#gate .orl::before,#gate .orl::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.14)}
 #gate .err{color:#ff9b87}
+.loadbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--deep);color:#f3efe6;border:1px solid rgba(227,167,47,.5);border-radius:999px;padding:9px 18px;font-size:14px;z-index:15;box-shadow:var(--shadow)}
 table.nw td{white-space:nowrap}td.d{white-space:nowrap}
 /* tabla por canal */
 .canalbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px 6px}
@@ -209,6 +210,7 @@ tr.gt td{font-weight:700;border-top:2px solid var(--ink);font-family:"Inter Tigh
 </div></section>
 <main class="wrap lift">
   <div id="banner" class="banner hide"></div>
+  <div id="loadbar" class="loadbar hide">Cargando…</div>
   <div class="filters">
     <label class="f">Desde<input type="date" id="fDesde"></label>
     <label class="f">Hasta<input type="date" id="fHasta"></label>
@@ -281,22 +283,30 @@ const PART=180000;
 // ---------- estado ----------
 let db=null,downloads=null;
 const P={mat:{...DEF.mat},cmv:{...DEF.cmv},soc:{...DEF.soc},cli:{},cliN:0,fuente:{libro1:'valores iniciales',libro2:'valores iniciales'}};
-const rti=new Map();      // fecha -> {meta, rows:[...]}
-const rut=new Map();      // fecha -> {meta, cli:{solic:{n,b,po,pl:[],bot}}}
-let view='canal',sortKey=null,sortDir=-1,selCli=null,lastData=[],M=[];
+// rti: fecha -> {meta, agg:[{cli,mat,cmv,und,n}]|null, raw:[líneas]|null, E, Ev, RE, REv}
+const rti=new Map();
+const rutMeta=new Map();  // fecha -> meta del rutero (sin contenido)
+const rut=new Map();      // fecha -> {meta, cli:{solic:{n,b,po,pl:[],bot}}}  (solo días cargados)
+let view='canal',sortKey=null,sortDir=-1,selCli=null,lastData=[],M=[],RM=[],ver=1;
+const bump=()=>{ver++;};
 
-// ---------- compresión para guardar liviano ----------
+// ---------- compresión y partes ----------
 const hasCS=typeof CompressionStream!=='undefined';
 async function gz(str){if(!hasCS)return 'T'+str;const buf=new Uint8Array(await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());let s='';for(let i=0;i<buf.length;i+=32768)s+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));return 'Z'+btoa(s);}
 async function ungz(s){if(!s)return '';if(s[0]==='T')return s.slice(1);const bin=atob(s.slice(1)),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text();}
-async function putBlob(base,str){const z=await gz(str),n=Math.max(1,Math.ceil(z.length/PART));for(let i=0;i<n;i++)await db.doc(`${base}/partes/p${i}`).set({z:z.slice(i*PART,(i+1)*PART)});return n;}
-async function getBlob(base,n){let z='';for(let i=0;i<n;i++){const d=await db.doc(`${base}/partes/p${i}`).get();z+=d.exists?d.data().z:'';}return ungz(z);}
-async function delBlob(base,from,to){for(let i=from;i<to;i++)await db.doc(`${base}/partes/p${i}`).delete();}
+async function putBlob(base,str,sub='partes'){const z=await gz(str),n=Math.max(1,Math.ceil(z.length/PART));for(let i=0;i<n;i++)await db.doc(`${base}/${sub}/p${i}`).set({z:z.slice(i*PART,(i+1)*PART)});return n;}
+async function getBlob(base,n,sub='partes'){const parts=await Promise.all(Array.from({length:n},(_,i)=>db.doc(`${base}/${sub}/p${i}`).get()));return ungz(parts.map(d=>d.exists?d.data().z:'').join(''));}
+async function delBlob(base,from,to,sub='partes'){for(let i=from;i<to;i++)await db.doc(`${base}/${sub}/p${i}`).delete();}
+async function pool(items,fn,k=6){let i=0;const run=async()=>{while(i<items.length){const x=items[i++];await fn(x);}};await Promise.all(Array.from({length:Math.min(k,items.length)},run));}
 
 // ---------- RTI ----------
 const F=['us','cmv','hora','ce','alm','ref','mat','doc','cab','cli','und','imp'];
 const encR=rows=>rows.map(r=>F.map(k=>r[k]).join('\t')).join('\n');
 const decR=(t,f)=>t?t.split('\n').map(l=>{const a=l.split('\t'),o={f};F.forEach((k,i)=>o[k]=a[i]);o.und=+o.und;o.imp=+o.imp;return o;}):[];
+// resumen del día: una fila por cliente + material + clase de movimiento
+function aggOf(rows){const m=new Map();for(const r of rows){const k=r.cli+'\t'+r.mat+'\t'+r.cmv;let g=m.get(k);if(!g){g={cli:r.cli,mat:r.mat,cmv:r.cmv,und:0,n:0};m.set(k,g);}g.und+=r.und;g.n++;}return [...m.values()];}
+const encA=a=>a.map(g=>[g.cli,g.mat,g.cmv,g.und,g.n].join('\t')).join('\n');
+const decA=t=>t?t.split('\n').map(l=>{const a=l.split('\t');return {cli:a[0],mat:a[1],cmv:a[2],und:+a[3],n:+a[4]};}):[];
 const ALIAS={us:['usuario'],cmv:['cmv'],hora:['hora'],ce:['ce','centro'],alm:['alm'],ref:['referencia'],mat:['material'],doc:['docmat','docmaterial'],cab:['txtcabec'],cli:['cliente'],und:['ctdenume','unidades','cantidad'],imp:['imptem l','impteml','importeml'],f:['fecontab','fechacontab']};
 const nk=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 function idx(hdr){const h=hdr.map(nk),o={};for(const k in ALIAS){o[k]=h.findIndex(x=>ALIAS[k].map(nk).includes(x));}return o;}
@@ -310,20 +320,51 @@ function rowsFromTable(table){// table: array de arrays
     o.und=sapNum(r[ix.und]);o.imp=ix.imp>=0?sapNum(r[ix.imp]):0;if(o.f&&o.cli)out.push(o);}
   return out;
 }
+// ---- carga perezosa por día
+async function ensureAgg(f){const d=rti.get(f);if(!d||d.agg)return;if(d.aggP)return d.aggP;
+  d.aggP=(async()=>{try{if(d.meta.v>=2&&d.meta.rpartes){d.agg=decA(await getBlob(`rti/${f}`,d.meta.rpartes,'resumen'));}
+    else{await ensureRaw(f);d.agg=aggOf(d.raw);// datos de la versión anterior: el resumen se crea una sola vez
+      try{if(db&&canUp()){const n=await putBlob(`rti/${f}`,encA(d.agg),'resumen');d.meta={...d.meta,v:2,rpartes:n};await db.doc(`rti/${f}`).set(d.meta);}}catch(e){}}
+    d.Ev=0;}finally{d.aggP=null;}})();return d.aggP;}
+async function ensureRaw(f){const d=rti.get(f);if(!d||d.raw)return;if(d.rawP)return d.rawP;
+  d.rawP=(async()=>{try{d.raw=db?decR(await getBlob(`rti/${f}`,d.meta.partes),f):[];d.REv=0;}finally{d.rawP=null;}})();return d.rawP;}
+async function ensureRut(f){const m=rutMeta.get(f);if(!m||rut.has(f))return;if(m._p)return m._p;
+  m._p=(async()=>{try{let cli={};if(m.cj)cli=JSON.parse(m.cj);else if(m.cli)cli=m.cli;else if(db&&m.partes)cli=JSON.parse(await getBlob(`ruteros/${f}`,m.partes)||'{}');
+    rut.set(f,{meta:m,cli});bump();
+    if((m.cj||m.cli)&&db&&canUp()){try{const n=await putBlob(`ruteros/${f}`,JSON.stringify(cli));const nm={fecha:f,archivo:m.archivo||'',clientes:Object.keys(cli).length,cargado:m.cargado||'',v:2,partes:n};await db.doc(`ruteros/${f}`).set(nm);rutMeta.set(f,nm);}catch(e){}}}
+    finally{m._p=null;}})();return m._p;}
+const inR=(f,d1,d2)=>f>=d1&&f<=d2;
+let loadN=0;
+async function ensureRange(raw){const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999';
+  const ds=[...rti.keys()].filter(f=>inR(f,d1,d2)&&(raw?!rti.get(f).raw:!rti.get(f).agg));
+  const us=raw?[]:[...rutMeta.keys()].filter(f=>inR(f,d1,d2)&&!rut.has(f));
+  if(!ds.length&&!us.length)return;
+  loadN++;loading(true,raw?`Cargando el detalle de ${ds.length} día(s)…`:`Cargando ${ds.length+us.length} archivo(s) del rango…`);
+  try{await pool([...ds.map(f=>()=>raw?ensureRaw(f):ensureAgg(f)),...us.map(f=>()=>ensureRut(f))],fn=>fn());}
+  catch(e){banner('No se pudieron leer algunos días ('+(e.code||e.message)+').');}
+  finally{if(--loadN===0)loading(false);}}
+function loading(on,msg){const el=$('loadbar');if(!el)return;el.classList.toggle('hide',!on);if(msg)el.textContent=msg;}
+async function go(){await ensureRange(false);if(view==='base'||selCli)await ensureRange(true);refresh();}
+
 async function saveRti(rows){
   const byF=new Map();for(const r of rows){if(!byF.has(r.f))byF.set(r.f,[]);byF.get(r.f).push(r);}
   let nuevos=0,reemp=0;
   for(const [f,list] of byF){
+    if(rti.has(f))await ensureRaw(f);
     const docs=new Set(list.map(r=>r.doc));const prev=rti.get(f);
-    const keep=prev?prev.rows.filter(r=>!docs.has(r.doc)):[];
-    if(prev){const pd=new Set(prev.rows.map(r=>r.doc));for(const d of docs)pd.has(d)?reemp++:nuevos++;}else nuevos+=docs.size;
-    const all=keep.concat(list);
-    const meta={fecha:f,filas:all.length,cargado:new Date().toISOString(),partes:prev?prev.meta.partes:0};
-    if(db){const n=await putBlob(`rti/${f}`,encR(all));if(meta.partes>n)await delBlob(`rti/${f}`,n,meta.partes);meta.partes=n;await db.doc(`rti/${f}`).set(meta);}
-    rti.set(f,{meta,rows:all});
+    const keep=prev?prev.raw.filter(r=>!docs.has(r.doc)):[];
+    if(prev){const pd=new Set(prev.raw.map(r=>r.doc));for(const d of docs)pd.has(d)?reemp++:nuevos++;}else nuevos+=docs.size;
+    const all=keep.concat(list),agg=aggOf(all);
+    const meta={fecha:f,filas:all.length,cargado:new Date().toISOString(),partes:prev?prev.meta.partes||0:0,rpartes:prev?prev.meta.rpartes||0:0,v:2};
+    if(db){const n=await putBlob(`rti/${f}`,encR(all));if(meta.partes>n)await delBlob(`rti/${f}`,n,meta.partes);meta.partes=n;
+      const r2=await putBlob(`rti/${f}`,encA(agg),'resumen');if(meta.rpartes>r2)await delBlob(`rti/${f}`,r2,meta.rpartes,'resumen');meta.rpartes=r2;
+      await db.doc(`rti/${f}`).set(meta);}
+    rti.set(f,{meta,raw:all,agg,Ev:0,REv:0});bump();
   }
   return {dias:[...byF.keys()].sort(),nuevos,reemp};
 }
+async function delRti(f){const d=rti.get(f);if(!d)return;bump();const m=d.meta;if(db){await delBlob(`rti/${f}`,0,m.partes||0);await delBlob(`rti/${f}`,0,m.rpartes||0,'resumen');await db.doc(`rti/${f}`).delete();}rti.delete(f);}
+async function delRut(f){const m=rutMeta.get(f);if(db){if(m&&m.partes)await delBlob(`ruteros/${f}`,0,m.partes);await db.doc(`ruteros/${f}`).delete();}rutMeta.delete(f);rut.delete(f);bump();}
 
 // ---------- Rutero ----------
 const RX_RET=/\b(R|RN|RB|BR|BRRL)\b/i;
@@ -332,8 +373,9 @@ function resumenRutero(parsed){const cli={};
   for(const r of parsed.rows){const c=cli[r.s]||(cli[r.s]={...(parsed.clientes[r.s]||{n:''}),pl:[],bot:0});if(!c.pl.includes(r.p))c.pl.push(r.p);
     const den=parsed.materiales[r.m]||'';if(RX_RET.test(den)&&!/BRRL|barril/i.test(den))c.bot+=r.c*unid(den);}
   return cli;}
-async function saveRut(fecha,archivo,cli){const meta={fecha,archivo,clientes:Object.keys(cli).length,cargado:new Date().toISOString()};
-  if(db){await db.doc(`ruteros/${fecha}`).set({...meta,cj:JSON.stringify(cli)});}rut.set(fecha,{meta,cli});}
+async function saveRut(fecha,archivo,cli){const prev=rutMeta.get(fecha);const meta={fecha,archivo,clientes:Object.keys(cli).length,cargado:new Date().toISOString(),v:2,partes:0};
+  if(db){const n=await putBlob(`ruteros/${fecha}`,JSON.stringify(cli));if(prev&&prev.partes>n)await delBlob(`ruteros/${fecha}`,n,prev.partes);meta.partes=n;await db.doc(`ruteros/${fecha}`).set(meta);}
+  rutMeta.set(fecha,meta);rut.set(fecha,{meta,cli});bump();}
 async function readPdf(file,onPage){const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;const pages=[];
   for(let i=1;i<=doc.numPages;i++){const tc=await (await doc.getPage(i)).getTextContent();pages.push(tc.items.map(o=>({str:o.str,x:o.transform[4],y:o.transform[5]})));onPage(i,doc.numPages);}
   return parseRutero(pages);}
@@ -354,11 +396,12 @@ async function saveSocios(){if(!db)return;await db.doc('params/socios').set({j:J
 async function saveClientes(){if(!db)return;const prev=(await db.doc('params/clientes').get()).data()?.partes||0;const n=await putBlob('params/clientes',JSON.stringify(P.cli));if(prev>n)await delBlob('params/clientes',n,prev);await db.doc('params/clientes').set({partes:n,total:Object.keys(P.cli).length,fuente:P.fuente.libro1});}
 
 // ---------- carga de archivos ----------
-let readyRes;const ready=new Promise(r=>readyRes=r);
+let readyRes,saving=0;const ready=new Promise(r=>readyRes=r);
+window.addEventListener('beforeunload',e=>{if(saving>0){e.preventDefault();e.returnValue='Todavía se están guardando archivos.';}});
 async function handleFiles(files){if(db){const li=document.createElement('li');li.textContent='Esperando que terminen de leerse los datos guardados…';$('log').prepend(li);await ready;li.remove();}
-  for(const f of files){const li=document.createElement('li');$('log').prepend(li);li.textContent=f.name+': leyendo…';
-    try{li.className='ok';li.textContent=await handleOne(f,li);}catch(e){li.className='err';li.textContent=`${f.name}: ${e.code==='permission-denied'?'tu usuario no tiene permiso para cargar (rol lector)':e.code==='quota_exceeded'?'el almacenamiento está lleno; borra días viejos en "Cargas y parámetros"':(e.message||e.code)}`;}}
-  setRange(true);refresh();
+  saving++;try{for(const f of files){const li=document.createElement('li');$('log').prepend(li);li.textContent=f.name+': leyendo…';
+    try{const msg=await handleOne(f,li);li.className='ok';li.textContent=msg;}catch(e){li.className='err';li.textContent=`${f.name}: ${e.code==='permission-denied'?'tu usuario no tiene permiso para cargar (rol lector)':e.code==='quota_exceeded'?'el almacenamiento está lleno; borra días viejos en "Cargas y parámetros"':e.code==='permission-denied'?'tu usuario no tiene permiso para cargar':(e.message||e.code)}`;}}}finally{saving--;}
+  setRange(true);await go();
 }
 async function handleOne(f,li){
   if(/\.pdf$/i.test(f.name)){if(typeof pdfjsLib==='undefined')throw new Error('no cargó el lector de PDF; revisa la conexión');
@@ -374,9 +417,9 @@ async function handleOne(f,li){
   if(typeof XLSX==='undefined')throw new Error('no cargó el lector de Excel; revisa la conexión');
   const wb=XLSX.read(buf,{type:'array',cellDates:true});
   for(const name of wb.SheetNames){const t=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:''});
-    const l1=libro1(t);if(l1){Object.assign(P.mat,l1.mat);if(Object.keys(l1.cmv).length)P.cmv=l1.cmv;P.cli=l1.cli;P.cliN=Object.keys(l1.cli).length;P.fuente.libro1=f.name+' · '+new Date().toLocaleDateString('es-CO');await saveParams();await saveClientes();
+    const l1=libro1(t);if(l1){Object.assign(P.mat,l1.mat);if(Object.keys(l1.cmv).length)P.cmv=l1.cmv;P.cli=l1.cli;P.cliN=Object.keys(l1.cli).length;bump();P.fuente.libro1=f.name+' · '+new Date().toLocaleDateString('es-CO');await saveParams();await saveClientes();
       return `Libro 1: ${Object.keys(l1.mat).length} materiales de envase, ${fmt(P.cliN)} clientes en el maestro`;}
-    const l2=libro2(t);if(l2){P.soc=l2;P.fuente.libro2=f.name+' · '+new Date().toLocaleDateString('es-CO');await saveSocios();return `Libro 2: ${Object.keys(l2).length} socios PMO`;}
+    const l2=libro2(t);if(l2){P.soc=l2;bump();P.fuente.libro2=f.name+' · '+new Date().toLocaleDateString('es-CO');await saveSocios();return `Libro 2: ${Object.keys(l2).length} socios PMO`;}
     const rows=rowsFromTable(t);if(rows&&rows.length){const r=await saveRti(rows);return `RTI ${r.dias[0]} a ${r.dias[r.dias.length-1]}: ${fmt(rows.length)} líneas, ${r.nuevos} documentos nuevos${r.reemp?`, ${r.reemp} reemplazados`:''}`;}}
   throw new Error('no reconozco el archivo (esperaba rutero, RTI, Libro 1 o Libro 2)');
 }
@@ -387,23 +430,39 @@ function nombre(c){let best='',bf='';for(const [f,d] of rut){const x=d.cli[c];if
 function placa(c,f){const d=rut.get(f);return d&&d.cli[c]?d.cli[c].pl.join(', '):'';}
 const CAJA={320:30,330:30,750:16,850:13,1000:13};
 function factorCaja(m){const cc=+m[4]||+(String(m[0]).match(/(\d{3,4})/)||[])[1]||0;return CAJA[cc]||m[1]||0;}
-function enrich(r){const m=P.mat[r.mat]||['',0,'',0,0];const hl=(m[4]||0)/100000;const mov=P.cmv[r.cmv]||'';const hlt=r.und*hl;const soc=P.soc[r.cli];
-  return {...r,txt:m[0],tipo:m[2],factor:factorCaja(m),hl,hlt,mes:MESES[+r.f.slice(5,7)-1],mov,nom:'',wk:weeknum(r.f),dia:+r.f.slice(8),hlr:mov==='Venta'?0:hlt,hlv:mov==='Venta'?hlt:0,pmo:soc?soc[3]||'PMO':'No PMO',canal:soc?'SOCIOS':'TAT',cajas:factorCaja(m)?r.und/factorCaja(m):0,pl:placa(r.cli,r.f)};}
-const nameCache=new Map();
-function build(){
-  nameCache.clear();const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999',pm=$('fPmo').value;
-  const out=[];const nm=c=>{if(!nameCache.has(c))nameCache.set(c,nombre(c));return nameCache.get(c);};
-  for(const [f,d] of rti){if(f<d1||f>d2)continue;for(const r of d.rows){const isP=!!P.soc[r.cli];if(pm==='si'&&!isP||pm==='no'&&isP)continue;const e=enrich(r);e.nom=nm(r.cli);out.push(e);}}
+// datos fijos por material, cliente y día: se calculan una vez por versión
+let CV=0;const MI=new Map(),CI=new Map(),FI=new Map();let NM=null;
+function caches(){if(CV===ver)return;CV=ver;MI.clear();CI.clear();FI.clear();
+  NM=new Map();for(const f of [...rut.keys()].sort()){const d=rut.get(f);for(const c in d.cli){const n=d.cli[c].n;if(n)NM.set(c,n);}}}
+function matI(mat){let x=MI.get(mat);if(!x){const m=P.mat[mat]||['',0,'',0,0];const fc=factorCaja(m);x={txt:m[0],tipo:m[2],factor:fc,hl:(m[4]||0)/100000};MI.set(mat,x);}return x;}
+function cliI(c){let x=CI.get(c);if(!x){const soc=P.soc[c];x={nom:NM.get(c)||P.cli[c]||(soc||[])[0]||'',pmo:soc?soc[3]||'PMO':'No PMO',canal:soc?'SOCIOS':'TAT'};CI.set(c,x);}return x;}
+function dayI(f){let x=FI.get(f);if(!x){x={wk:weeknum(f),dia:+f.slice(8),mes:MESES[+f.slice(5,7)-1]};FI.set(f,x);}return x;}
+function enrichInto(r,f){const m=matI(r.mat),c=cliI(r.cli),d=dayI(f);const mov=P.cmv[r.cmv]||'';const hlt=r.und*m.hl;
+  const o={f,cli:r.cli,mat:r.mat,cmv:r.cmv,und:r.und,n:r.n||1,txt:m.txt,tipo:m.tipo,factor:m.factor,hl:m.hl,hlt,mes:d.mes,mov,nom:c.nom,wk:d.wk,dia:d.dia,hlr:mov==='Venta'?0:hlt,hlv:mov==='Venta'?hlt:0,pmo:c.pmo,canal:c.canal,cajas:m.factor?r.und/m.factor:0,pl:placa(r.cli,f)};
+  o.q=(o.cli+' '+o.nom+' '+o.pl+' '+o.txt+' '+o.mat).toLowerCase();return o;}
+function dayE(f){const d=rti.get(f);if(!d||!d.agg)return null;caches();if(d.Ev!==ver){d.E=d.agg.map(r=>enrichInto(r,f));d.Ev=ver;}return d.E;}
+function dayRE(f){const d=rti.get(f);if(!d||!d.raw)return null;caches();if(d.REv!==ver){d.RE=d.raw.map(r=>{const o=enrichInto(r,f);o.us=r.us;o.hora=r.hora;o.ce=r.ce;o.alm=r.alm;o.ref=r.ref;o.doc=r.doc;o.cab=r.cab;o.imp=r.imp;o.q+=(' '+r.doc+' '+r.ref).toLowerCase();return o;});d.REv=ver;}return d.RE;}
+function collect(fn){const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999',pm=$('fPmo').value;const out=[];
+  for(const f of [...rti.keys()].sort()){if(!inR(f,d1,d2))continue;const rows=fn(f);if(!rows)continue;
+    if(!pm){for(const r of rows)out.push(r);}else{const want=pm==='si'?'SOCIOS':'TAT';for(const r of rows)if(r.canal===want)out.push(r);}}
   return out;}
+const BC=new Map();// últimos conjuntos filtrados (para volver a un filtro sin recalcular)
+function build(){const d1=$('fDesde').value,d2=$('fHasta').value,pm=$('fPmo').value;let n=0;for(const [f,d] of rti)if(d.agg&&inR(f,d1||'0000',d2||'9999'))n++;
+  const k=[d1,d2,pm,ver,n,rti.size].join('|');let m=BC.get(k);if(m){BC.delete(k);BC.set(k,m);return m;}
+  m=collect(dayE);BC.set(k,m);while(BC.size>4)BC.delete(BC.keys().next().value);return m;}
+function rawReady(){const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999';for(const [f,d] of rti)if(inR(f,d1,d2)&&!d.raw)return false;return true;}
 function estatus(s){return s<0?'Pendiente':s>0?'Sobre-retorno':'Al día';}
 function stTag(s){const c=s==='Pendiente'?'p':s==='Al día'?'a':'s';return `<span class="st ${c}">${esc(s)}</span>`;}
-function clientes(rows){const m=new Map();
-  for(const r of rows){let g=m.get(r.cli);if(!g){g={cli:r.cli,nom:r.nom,pmo:r.pmo,canal:r.canal,ven:0,ret:0,hlv:0,hlr:0,_e:{},_pl:new Set(),ult:'',_f:new Set()};m.set(r.cli,g);}
-    if(r.mov==='Venta')g.ven+=-r.und;else g.ret+=r.und;g.hlv+=-r.hlv;g.hlr+=r.hlr;if(r.f>g.ult)g.ult=r.f;g._f.add(r.f);if(r.pl)r.pl.split(', ').forEach(p=>g._pl.add(p));
-    const e=g._e[r.mat]||(g._e[r.mat]=0);g._e[r.mat]=e+r.und;}
-  const rb=rutBot();
-  return [...m.values()].map(g=>{const sal=g.ret-g.ven;const neg=Object.entries(g._e).filter(([,v])=>v<0).sort((a,b)=>a[1]-b[1]);const pend=neg.length>0;const st=pend?'Pendiente':Object.values(g._e).some(v=>v>0)?'Sobre-retorno':'Al día';const debe=neg.reduce((a,[,v])=>a+v,0);const refs=neg.map(([k,v])=>((P.mat[k]||[k])[0])+' '+fmt(v)).join(' · ');
-    const bot=rb.get(g.cli);return {...g,sal,debe,refs,salhl:g.hlr-g.hlv,pl:[...g._pl].join(', '),dias:g._f.size,st,rbot:bot==null?'':bot,dif:bot==null?'':g.ven-bot};});}
+const CLW=new WeakMap();
+function clientes(rows){const cc=CLW.get(rows);if(cc&&cc.ver===ver)return cc.res;const m=new Map();
+  for(const r of rows){let g=m.get(r.cli);if(!g){g={cli:r.cli,nom:r.nom,pmo:r.pmo,canal:r.canal,ven:0,ret:0,hlv:0,hlr:0,_e:new Map(),_pl:new Set(),ult:'',_f:new Set()};m.set(r.cli,g);}
+    if(r.mov==='Venta')g.ven-=r.und;else g.ret+=r.und;g.hlv-=r.hlv;g.hlr+=r.hlr;if(r.f>g.ult)g.ult=r.f;g._f.add(r.f);if(r.pl)for(const p of r.pl.split(', '))g._pl.add(p);
+    g._e.set(r.mat,(g._e.get(r.mat)||0)+r.und);}
+  const rb=rutBot();const res=[];
+  for(const g of m.values()){const sal=g.ret-g.ven;const neg=[];let pos=false;for(const [k,v] of g._e){if(v<0)neg.push([k,v]);else if(v>0)pos=true;}neg.sort((a,b)=>a[1]-b[1]);
+    const st=neg.length?'Pendiente':pos?'Sobre-retorno':'Al día';let debe=0;for(const x of neg)debe+=x[1];const refs=neg.map(([k,v])=>matI(k).txt+' '+fmt(v)).join(' · ');
+    const bot=rb.get(g.cli);res.push({...g,sal,debe,refs,salhl:g.hlr-g.hlv,pl:[...g._pl].join(', '),dias:g._f.size,st,rbot:bot==null?'':bot,dif:bot==null?'':g.ven-bot});}
+  CLW.set(rows,{ver,res});return res;}
 function rutBot(){const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999',m=new Map();for(const [f,d] of rut){if(f<d1||f>d2)continue;for(const c in d.cli)m.set(c,(m.get(c)||0)+d.cli[c].bot);}return m;}
 function matchQ(g,q,keys){if(!q)return true;return keys.map(k=>g[k]).join(' ').toLowerCase().includes(q);}
 
@@ -424,10 +483,11 @@ const VIEWS={
 };
 const CLASE={'921':'SM Prest.Envas.Lleno','922':'Anu.SM Prest.Env.Lle','927':'EM Prest.Env.Vacio','928':'AnuEM Prest.Env.Vaci'};
 const Q=()=>$('fQ').value.trim().toLowerCase();
-function filtQ(rows){const q=Q();if(!q)return rows;return rows.filter(r=>(r.cli+' '+r.nom+' '+r.pl+' '+r.txt+' '+r.mat+' '+r.doc+' '+r.ref).toLowerCase().includes(q));}
+function filtQ(rows){const q=Q();if(!q)return rows;return rows.filter(r=>r.q.includes(q));}
 
 function setView(v,keep){view=v;sortKey=null;if(!keep)selCli=null;for(const b of $('tabs').children)b.setAttribute('aria-selected',b.dataset.v===v);refresh();}
-function setRange(force){const fs=[...rti.keys(),...rut.keys()].sort();if(!fs.length)return;if(force||!$('fDesde').value)$('fDesde').value=fs[0];if(force||!$('fHasta').value)$('fHasta').value=fs[fs.length-1];}
+function setRange(force){const fs=[...rti.keys()].sort();const all=fs.length?fs:[...rutMeta.keys()].sort();if(!all.length)return;const last=all[all.length-1],first=last.slice(0,8)+'01';
+  if(force||!$('fDesde').value)$('fDesde').value=first;if(force||!$('fHasta').value)$('fHasta').value=last;}
 function cell(g,[k,,n,dec]){const v=g[k];if(k==='st')return `<td>${stTag(v)}</td>`;
   if(k==='_bar'){const t=Math.max(g.ven+g.ret,1);return `<td style="min-width:120px"><div class="bar2"><i style="width:${(g.ven/t*100).toFixed(1)}%"></i><i style="width:${(g.ret/t*100).toFixed(1)}%"></i></div></td>`;}
   const s=typeof v==='number'?fmt(v,dec||0):v;return `<td class="${n||''}${['f','ult','fx','hora'].includes(k)?' d':''}${typeof v==='number'&&v<0&&(k==='sal'||k==='salhl'||k==='dif'||k==='debe')?' neg':''}">${esc(s)}</td>`;}
@@ -438,7 +498,7 @@ function table(cols,data,{click,limit=500,stack=true,sk,sd}={}){
 
 function pstat(){const n=Object.keys(P.soc).length;$('pstat').innerHTML=`Parámetros: Libro 1 ${P.cliN?'<b class=ok>✓</b> '+fmt(P.cliN)+' clientes':'<b class=no>✗ falta</b>'} · Libro 2 ${n?'<b class=ok>✓</b> '+n+' socios PMO':'<b class=no>✗ falta</b>'}`;}
 function refresh(){pstat();
-  const fr=[...rti.keys()].sort(),fu=[...rut.keys()].sort();
+  const fr=[...rti.keys()].sort(),fu=[...rutMeta.keys()].sort();
   $('sub').textContent=fr.length||fu.length?`RTI: ${fr.length} día(s)${fr.length?` (${fr[0]} a ${fr[fr.length-1]})`:''} · Ruteros: ${fu.length} día(s) · Maestro de clientes: ${P.cliN?fmt(P.cliN):'sin cargar'}.`:'Aún no hay datos. Arrastra la descarga RTI de SAP y el rutero del día; la primera vez, carga también el Libro 1 y el Libro 2.';
   M=build();
   const ven=M.reduce((a,r)=>a+(r.mov==='Venta'?-r.und:0),0),ret=M.reduce((a,r)=>a+(r.mov!=='Venta'?r.und:0),0);
@@ -454,7 +514,9 @@ function refresh(){pstat();
   if(view==='admin')return renderAdmin();
   if(view==='canal')return renderCanal();
   if(!rti.size){$('view').innerHTML='<div class="empty">Carga la descarga RTI de SAP para construir la base.</div>';return;}
-  const V=VIEWS[view];let data=V.data(M);const k=sortKey||V.sort,dir=sortKey?sortDir:(V.dir||-1);
+  if(view==='base'&&!rawReady()){$('view').innerHTML='<div class="empty">Cargando el detalle línea a línea del rango…</div>';ensureRange(true).then(()=>{if(view==='base')refresh();});return;}
+  if(view==='base')RM=collect(dayRE);
+  const V=VIEWS[view];let data=V.data(view==='base'?RM:M);const k=sortKey||V.sort,dir=sortKey?sortDir:(V.dir||-1);
   data.sort((a,b)=>{const x=a[k],y=b[k];return (typeof x==='number'&&typeof y==='number'?x-y:String(x??'').localeCompare(String(y??''),'es',{numeric:true}))*dir;});
   lastData=data;
   let det='';if(view==='cliente'&&selCli)det=detalle(selCli);
@@ -465,10 +527,10 @@ function detalle(c){
   const g=clientes(rows)[0];
   const env=new Map();for(const r of rows){let e=env.get(r.mat);if(!e){e={mat:r.mat,txt:r.txt,f:r.factor,ven:0,ret:0,ult:''};env.set(r.mat,e);}r.mov==='Venta'?e.ven+=-r.und:e.ret+=r.und;if(r.f>e.ult)e.ult=r.f;}
   const ev=[...env.values()].map(e=>({...e,sal:e.ret-e.ven,cajas:e.f?(e.ret-e.ven)/e.f:0,st:estatus(e.ret-e.ven)}));
-  const mov=[...rows].sort((a,b)=>b.f.localeCompare(a.f)||b.hora.localeCompare(a.hora));
+  let mov=null;if(rawReady()){mov=collect(dayRE).filter(r=>r.cli===c).sort((a,b)=>b.f.localeCompare(a.f)||String(b.hora).localeCompare(String(a.hora)));}else{ensureRange(true).then(()=>{if(selCli===c)refresh();});}
   return `<div class="detail"><div class="hd"><div><b>${esc(g.nom||'Sin nombre')}</b> <span class="tag">${esc(c)}</span> <span class="tag">${esc(g.pmo)}</span> ${stTag(g.st)}</div><div class="row"><button class="ghost" id="bExpCli">Exportar cliente</button><button class="ghost" id="bClose">Cerrar detalle</button></div></div>
   <div><h2>Saldo por envase</h2>${table([['mat','Material'],['txt','Envase'],['ven','Vendido','n'],['ret','Retornado','n'],['sal','Saldo','n'],['cajas','Saldo cajas','n',1],['ult','Último mov.'],['st','Estatus']],ev,{limit:100})}</div>
-  <div><h2>Movimientos</h2>${table([['f','Fecha'],['hora','Hora'],['cmv','CMv'],['mov','Movimiento'],['txt','Envase'],['und','Unidades','n'],['cajas','Cajas','n',1],['hlt','HL','n',3],['ref','Referencia'],['doc','Doc.material'],['pl','Placa (rutero)']],mov,{limit:300})}</div></div>`;
+  <div><h2>Movimientos</h2>${mov?table([['f','Fecha'],['hora','Hora'],['cmv','CMv'],['mov','Movimiento'],['txt','Envase'],['und','Unidades','n'],['cajas','Cajas','n',1],['hlt','HL','n',3],['ref','Referencia'],['doc','Doc.material'],['pl','Placa (rutero)']],mov,{limit:300}):'<p class="note">Cargando movimientos línea a línea…</p>'}</div></div>`;
 }
 const openC=new Set(),closedM=new Set(),openK=new Set();let semF='',canalRows=[],cSort={k:'tot',dir:1};
 const SEM={r:['Rojo','Debe unidades'],a:['Amarillo','Cumple en unidades, no 1 a 1'],v:['Verde','Cumple 1 a 1']};
@@ -476,8 +538,16 @@ function canalData(){const tree=new Map();
   for(const r of filtQ(M)){const mk=r.f.slice(0,7);let m=tree.get(mk);if(!m){m=new Map();tree.set(mk,m);}let c=m.get(r.canal);if(!c){c=new Map();m.set(r.canal,c);}
     let cl=c.get(r.cli);if(!cl){cl={cli:r.cli,nom:r.nom||('Cliente '+r.cli),_p:new Set(),env:new Map()};c.set(r.cli,cl);}
     let g=cl.env.get(r.mat);if(!g){g={mat:r.mat,txt:r.txt,f:r.factor,ven:0,ret:0};cl.env.set(r.mat,g);}
-    r.mov==='Venta'?g.ven+=r.und:g.ret+=r.und;if(r.pl)r.pl.split(', ').forEach(p=>cl._p.add(p));}
+    if(r.mov==='Venta')g.ven+=r.und;else g.ret+=r.und;if(r.pl)for(const p of r.pl.split(', '))cl._p.add(p);}
   return tree;}
+const CMW=new WeakMap();
+function canalModel(){const q=Q();let per=CMW.get(M);if(!per||per.ver!==ver){per={ver,m:new Map()};CMW.set(M,per);}if(per.m.has(q))return per.m.get(q);
+  const tree=canalData(),model=[];
+  for(const mk of [...tree.keys()].sort()){const mesName=MESES[+mk.slice(5,7)-1]+' '+mk.slice(0,4);const can=[];
+    for(const cn of ['TAT','SOCIOS']){const c=tree.get(mk).get(cn);if(!c)continue;can.push({cn,list:[...c.values()].map(cl=>clientRow(cl,mesName,cn))});}
+    model.push({mk,mesName,can});}
+  per.m.set(q,model);if(per.m.size>6)per.m.delete(per.m.keys().next().value);return model;}
+const showN=new Map();const PAGE=150;
 function sumG(list){const t={ven:0,ret:0,tot:0,cajas:0};for(const g of list){t.ven+=g.ven;t.ret+=g.ret;t.tot+=g.tot;t.cajas+=g.cajas;}return t;}
 function clientRow(cl,mesName,cn){const env=[...cl.env.values()].map(g=>({...g,tot:g.ven+g.ret,cajas:g.f?(g.ven+g.ret)/g.f:0}));
   const t=sumG(env),neg=env.some(g=>g.tot<0);const sem=t.tot<0?'r':neg?'a':'v';
@@ -489,34 +559,36 @@ function sortCanal(list){const k=cSort.k,d=cSort.dir,isNum=['ven','ret','tot','c
   for(const c of list)c.env.sort((a,b)=>isNum?(a[k]-b[k])*d:a.txt.localeCompare(b.txt,'es'));}
 const dot=s=>`<span class="sem ${s}" title="${esc(SEM[s][0]+': '+SEM[s][1])}"></span>`;
 function renderCanal(){
-  const tree=canalData(),meses=[...tree.keys()].sort();canalRows=[];
+  const model=canalModel();canalRows=[];
   const num=(v,d=0)=>`<td class="n${v<0?' neg':''}">${esc(fmt(v,d))}</td>`;
   const tots=t=>num(t.ven)+num(t.ret)+num(t.tot)+num(t.cajas);
-  let html='',all=[];const cnt={r:0,a:0,v:0};
-  for(const mk of meses){const mesName=MESES[+mk.slice(5,7)-1]+' '+mk.slice(0,4);const canales=tree.get(mk);let mCl=[],mHtml='';
-    for(const cn of ['TAT','SOCIOS']){const c=canales.get(cn);if(!c)continue;
-      let list=[...c.values()].map(cl=>clientRow(cl,mesName,cn));list.forEach(x=>cnt[x.sem]++);
-      if(semF)list=list.filter(x=>semF.includes(x.sem));if(!list.length)continue;
-      sortCanal(list);mCl.push(...list);canalRows.push(...list);
-      const ck='c:'+mk+'|'+cn,open=openC.has(ck);const sc={r:0,a:0,v:0};list.forEach(x=>sc[x.sem]++);
-      mHtml+=`<tr class="g2" data-tg="${esc(ck)}"><td colspan="3" class="l2"><span class="tw">${open?'▾':'▸'}</span>${esc(cn)} <span class="tag">${fmt(list.length)} clientes</span> <span class="semc">${dot('r')}${fmt(sc.r)} ${dot('a')}${fmt(sc.a)} ${dot('v')}${fmt(sc.v)}</span></td>${tots(sumG(list))}</tr>`;
-      if(open)for(const x of list){const kk='k:'+mk+'|'+cn+'|'+x.cli,o=openK.has(kk);
-        mHtml+=`<tr class="cl" data-tg="${esc(kk)}"><td class="l3"><span class="tw">${o?'▾':'▸'}</span>${dot(x.sem)}${esc(x.nom)}</td><td class="pl">${esc(x.pl)}</td><td class="pl">${fmt(x.n)} envase${x.n>1?'s':''}</td>${tots(x)}</tr>`;
-        if(o)mHtml+=x.env.map(g=>`<tr class="ev"><td></td><td></td><td class="l4">${dot(g.tot<0?'r':'v')}${esc(g.txt)}</td>${tots(g)}</tr>`).join('');}}
-    if(!mCl.length)continue;all.push(...mCl);const mkk='m:'+mk,mOpen=!closedM.has(mkk);
-    html+=`<tr class="g1" data-tg="${esc(mkk)}"><td colspan="3"><span class="tw">${mOpen?'▾':'▸'}</span>${esc(mesName)}</td>${tots(sumG(mCl))}</tr>`+(mOpen?mHtml:'');}
+  const H=[],all=[];const cnt={r:0,a:0,v:0};
+  for(const {mk,mesName,can} of model){const mH=[];let mCl=[];
+    for(const {cn,list:full} of can){for(const x of full)cnt[x.sem]++;
+      const list=semF?full.filter(x=>semF.includes(x.sem)):full.slice();if(!list.length)continue;
+      sortCanal(list);mCl=mCl.concat(list);canalRows.push(...list);
+      const ck='c:'+mk+'|'+cn,open=openC.has(ck);const sc={r:0,a:0,v:0};for(const x of list)sc[x.sem]++;
+      mH.push(`<tr class="g2" data-tg="${esc(ck)}"><td colspan="3" class="l2"><span class="tw">${open?'▾':'▸'}</span>${esc(cn)} <span class="tag">${fmt(list.length)} clientes</span> <span class="semc">${dot('r')}${fmt(sc.r)} ${dot('a')}${fmt(sc.a)} ${dot('v')}${fmt(sc.v)}</span></td>${tots(sumG(list))}</tr>`);
+      if(open){const lim=showN.get(ck)||PAGE;
+        for(const x of list.slice(0,lim)){const kk='k:'+mk+'|'+cn+'|'+x.cli,o=openK.has(kk);
+          mH.push(`<tr class="cl" data-tg="${esc(kk)}"><td class="l3"><span class="tw">${o?'▾':'▸'}</span>${dot(x.sem)}${esc(x.nom)}</td><td class="pl">${esc(x.pl)}</td><td class="pl">${fmt(x.n)} envase${x.n>1?'s':''}</td>${tots(x)}</tr>`);
+          if(o)for(const g of x.env)mH.push(`<tr class="ev"><td></td><td></td><td class="l4">${dot(g.tot<0?'r':'v')}${esc(g.txt)}</td>${tots(g)}</tr>`);}
+        if(list.length>lim)mH.push(`<tr class="more"><td colspan="7"><button class="chip" data-more="${esc(ck)}">Mostrar ${fmt(Math.min(PAGE,list.length-lim))} más</button> <span class="note" style="display:inline">· se ven ${fmt(lim)} de ${fmt(list.length)} clientes (los totales incluyen a todos)</span></td></tr>`);}}
+    if(!mCl.length)continue;for(const x of mCl)all.push(x);const mkk='m:'+mk,mOpen=!closedM.has(mkk);
+    H.push(`<tr class="g1" data-tg="${esc(mkk)}"><td colspan="3"><span class="tw">${mOpen?'▾':'▸'}</span>${esc(mesName)}</td>${tots(sumG(mCl))}</tr>`);if(mOpen)for(const h of mH)H.push(h);}
+  const html=H.join('');
   const chip=(v,l,n)=>`<button class="chip${semF===v?' on':''}" data-sem="${v}">${l}${n!=null?` <b>${fmt(n)}</b>`:''}</button>`;
-  const noSoc=!Object.keys(P.soc).length;
+  const noSoc=!Object.keys(P.soc).length;const multi=model.length>1;
   const cv=$('fPmo').value,cchip=(v,l)=>`<button class="chip${cv===v?' on':''}" data-canal="${v}">${l}</button>`;
-  $('view').innerHTML=(noSoc?`<div class="banner" style="margin:12px">Falta cargar el <b>Libro 2</b> (socios PMO): mientras no esté, todos los clientes salen como TAT y SOCIOS queda vacío. Arrastra el Libro 2 en la zona de carga una sola vez.</div>`:'')+`<div class="canalbar"><span class="seg">Canal</span>${cchip('','Todos')}${cchip('no','TAT')}${cchip('si','SOCIOS')}<span class="sp"></span><button class="chip" id="cOpen">Abrir canales</button><button class="chip" id="cOpenK">Abrir clientes</button><button class="chip" id="cClose">Cerrar todo</button></div><div class="canalbar" style="padding-top:0"><span class="seg">Semáforo</span>${chip('','Todos',cnt.r+cnt.a+cnt.v)}${chip('r',dot('r')+'Debe unidades',cnt.r)}${chip('a',dot('a')+'Cumple unidades, no 1 a 1',cnt.a)}${chip('v',dot('v')+'Cumple 1 a 1',cnt.v)}${chip('ra','Rojo + amarillo',cnt.r+cnt.a)}</div>`+
+  $('view').innerHTML=(noSoc?`<div class="banner" style="margin:12px">Falta cargar el <b>Libro 2</b> (socios PMO): mientras no esté, todos los clientes salen como TAT y SOCIOS queda vacío. Arrastra el Libro 2 en la zona de carga una sola vez.</div>`:'')+`<div class="canalbar"><span class="seg">Canal</span>${cchip('','Todos')}${cchip('no','TAT')}${cchip('si','SOCIOS')}<span class="sp"></span><button class="chip" id="cOpen">Abrir canales</button><button class="chip" id="cOpenK">Abrir clientes</button><button class="chip" id="cClose">Cerrar todo</button></div><div class="canalbar" style="padding-top:0"><span class="seg">Semáforo</span>${chip('','Todos',cnt.r+cnt.a+cnt.v)}${chip('r',dot('r')+'Debe unidades',cnt.r)}${chip('a',dot('a')+'Cumple unidades, no 1 a 1',cnt.a)}${chip('v',dot('v')+'Cumple 1 a 1',cnt.v)}${chip('ra','Rojo + amarillo',cnt.r+cnt.a)}${multi?'<span class="note" style="display:inline;padding:0 6px">conteos por cliente y mes</span>':''}</div>`+
    (all.length?`<div class="scroll"><table class="pv"><thead><tr>${[['nom','Mes / Canal / Cliente'],['pl','Placa'],['txt','Envase'],['ven','Venta','n'],['ret','Retorno','n'],['tot','Total general','n'],['cajas','Cajas','n']].map(([k,l,n])=>`<th class="${n||''} srt${cSort.k===k?' on':''}" data-cs="${k}" title="Ordenar">${esc(l)} <span class="ar">${cSort.k===k?(cSort.dir>0?'▲':'▼'):'⇅'}</span></th>`).join('')}</tr></thead><tbody>${html}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(all))}</tr></tbody></table></div><p class="note">Semáforo por cliente: ${dot('v')}verde = devolvió cada referencia completa (1 a 1) · ${dot('a')}amarillo = el total de unidades cuadra, pero falta alguna referencia · ${dot('r')}rojo = debe unidades. Toca un cliente para ver sus envases; toca un título para ordenar. TAT = No PMO, SOCIOS = PMO (Libro 2).</p>`:'<div class="empty">Nada coincide con los filtros.</div>');
 }
 function renderAdmin(){
-  const fr=[...rti.keys()].sort().reverse(),fu=[...rut.keys()].sort().reverse();
+  const fr=[...rti.keys()].sort().reverse(),fu=[...rutMeta.keys()].sort().reverse();
   const mats=Object.entries(P.mat).map(([k,v])=>({mat:k,txt:v[0],factor:factorCaja(v),tipo:v[2],est:v[3],cc:v[4],hl:v[4]/100000}));
   $('view').innerHTML=`<div class="pad" style="display:grid;gap:26px">
   <div><h2>Descargas RTI cargadas</h2>${fr.length?`<div class="scroll"><table><thead><tr><th>Fecha contable</th><th class="n">Líneas</th><th>Última carga</th><th></th></tr></thead><tbody>${fr.map(f=>{const m=rti.get(f).meta;return `<tr><td>${esc(f)}</td><td class="n">${fmt(m.filas)}</td><td>${esc((m.cargado||'').slice(0,16).replace('T',' '))}</td><td><button class="ghost" data-del="rti|${esc(f)}">Borrar</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="note">Sin descargas.</p>'}</div>
-  <div><h2>Ruteros cargados</h2>${fu.length?`<div class="row">${fu.map(f=>`<span class="tag">${esc(f)} · ${fmt(rut.get(f).meta.clientes)} clientes</span><button class="ghost" data-del="rut|${esc(f)}">Borrar</button>`).join('')}</div>`:'<p class="note">Sin ruteros.</p>'}</div>
+  <div><h2>Ruteros cargados</h2>${fu.length?`<div class="row">${fu.map(f=>`<span class="tag">${esc(f)} · ${fmt(rutMeta.get(f).clientes)} clientes</span><button class="ghost" data-del="rut|${esc(f)}">Borrar</button>`).join('')}</div>`:'<p class="note">Sin ruteros.</p>'}</div>
   <div><h2>Parámetros</h2><p class="note" style="padding:0 0 8px">Libro 1: ${esc(P.fuente.libro1)} · ${P.cliN?fmt(P.cliN)+' clientes en el maestro':'maestro de clientes sin cargar (el nombre sale del rutero)'}<br>Libro 2: ${esc(P.fuente.libro2)} · ${Object.keys(P.soc).length} socios PMO<br>Movimientos: ${Object.entries(P.cmv).map(([k,v])=>esc(k+' = '+v)).join(' · ')}</p>
    ${table([['mat','Material'],['txt','Descripción'],['factor','Unidades por caja','n'],['tipo','Tipo'],['est','Factor estibas','n'],['cc','CC','n'],['hl','HL por unidad','n',5]],mats,{limit:200})}</div>
   <div><h2>Respaldo</h2><div class="row"><button class="ghost" id="bBackup">Descargar respaldo completo (JSON)</button><label class="btn ghost" for="restore">Restaurar respaldo<input type="file" id="restore" accept=".json" class="hide"></label></div></div></div>`;
@@ -531,13 +603,14 @@ function banner(t){const b=$('banner');b.textContent=t;b.classList.toggle('hide'
 
 // ---------- carga inicial ----------
 async function loadAll(){const timer=setTimeout(()=>banner('Los datos guardados todavía no responden; la vista puede estar incompleta.'),10000);
-  try{const pb=await db.doc('params/base').get();if(pb.exists){const raw=pb.data(),d=raw.j?JSON.parse(raw.j):raw;P.mat={...P.mat,...(d.mat||{})};if(d.cmv)P.cmv={...d.cmv};if(d.soc&&Object.keys(d.soc).length)P.soc={...d.soc};if(d.fuente&&d.fuente.libro1)P.fuente.libro1=d.fuente.libro1;if(d.fuente&&d.fuente.libro2&&d.soc&&Object.keys(d.soc).length)P.fuente.libro2=d.fuente.libro2;}
-    const ps=await db.doc('params/socios').get();if(ps.exists){const d=JSON.parse(ps.data().j||'{}');if(d.soc&&Object.keys(d.soc).length){P.soc=d.soc;P.fuente.libro2=d.fuente||P.fuente.libro2;}}
-    const pc=await db.doc('params/clientes').get();if(pc.exists){P.cli=JSON.parse(await getBlob('params/clientes',pc.data().partes)||'{}');P.cliN=Object.keys(P.cli).length;}
-    for(const d of (await db.collection('ruteros').get()).docs){const x=d.data();rut.set(x.fecha,{meta:{fecha:x.fecha,archivo:x.archivo,clientes:x.clientes,cargado:x.cargado},cli:x.cj?JSON.parse(x.cj):(x.cli||{})});}
-    for(const d of (await db.collection('rti').get()).docs){const meta=d.data();rti.set(meta.fecha,{meta,rows:decR(await getBlob(`rti/${meta.fecha}`,meta.partes),meta.fecha)});}
-    clearTimeout(timer);banner('');}catch(e){clearTimeout(timer);banner('No se pudieron leer los datos guardados ('+(e.code||e.message)+').');}
-  setRange();refresh();readyRes();if(!rti.size&&canUp())openUp(true);}
+  try{const [pb,ps,pc,rl,tl]=await Promise.all([db.doc('params/base').get(),db.doc('params/socios').get(),db.doc('params/clientes').get(),db.collection('ruteros').get(),db.collection('rti').get()]);
+    if(pb.exists){const raw=pb.data(),d=raw.j?JSON.parse(raw.j):raw;P.mat={...P.mat,...(d.mat||{})};if(d.cmv)P.cmv={...d.cmv};if(d.soc&&Object.keys(d.soc).length)P.soc={...d.soc};if(d.fuente&&d.fuente.libro1)P.fuente.libro1=d.fuente.libro1;if(d.fuente&&d.fuente.libro2&&d.soc&&Object.keys(d.soc).length)P.fuente.libro2=d.fuente.libro2;}
+    if(ps.exists){const d=JSON.parse(ps.data().j||'{}');if(d.soc&&Object.keys(d.soc).length){P.soc=d.soc;P.fuente.libro2=d.fuente||P.fuente.libro2;}}
+    if(pc.exists){P.cli=JSON.parse(await getBlob('params/clientes',pc.data().partes)||'{}');P.cliN=Object.keys(P.cli).length;}
+    for(const d of rl.docs){const x=d.data();if(x&&x.fecha)rutMeta.set(x.fecha,{...x});}
+    for(const d of tl.docs){const meta=d.data();if(meta&&meta.fecha)rti.set(meta.fecha,{meta,agg:null,raw:null,Ev:0,REv:0});}
+    bump();clearTimeout(timer);banner('');}catch(e){clearTimeout(timer);banner('No se pudieron leer los datos guardados ('+(e.code||e.message)+').');}
+  setRange();await go();readyRes();if(!rti.size&&canUp())openUp(true);}
 
 // ---------- eventos ----------
 const drop=$('drop'),dall=$('dropall');const canUp=()=>!$('bUpload').classList.contains('hide');
@@ -550,28 +623,29 @@ document.addEventListener('dragover',ev=>{if(hasFiles(ev))ev.preventDefault();})
 document.addEventListener('dragleave',ev=>{if(!hasFiles(ev))return;dragN=Math.max(0,dragN-1);if(!dragN)dall.classList.remove('on');});
 document.addEventListener('drop',ev=>{if(!hasFiles(ev))return;ev.preventDefault();dragN=0;dall.classList.remove('on');if(!canUp())return;openUp(true);handleFiles([...ev.dataTransfer.files]);});
 $('file').addEventListener('change',ev=>{handleFiles([...ev.target.files]);ev.target.value='';});
-['fDesde','fHasta','fPmo','fSt'].forEach(id=>$(id).addEventListener('change',refresh));
+['fDesde','fHasta'].forEach(id=>$(id).addEventListener('change',go));['fPmo','fSt'].forEach(id=>$(id).addEventListener('change',refresh));
 let qt;$('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(refresh,250);});
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v);});
-$('bExport').addEventListener('click',()=>{if(view==='canal'){const cols=[['mes','Mes'],['canal','Canal'],['cli','Cliente'],['nom','Name Socio'],['pl','Placa'],['semaforo','Semáforo'],['mat','Material'],['txt','Texto breve de material'],['ven','Venta'],['ret','Retorno'],['tot','Total general'],['cajas','Cajas']];const flat=[];for(const c of canalRows){for(const g of c.env)flat.push({...g,mes:c.mes,canal:c.canal,cli:c.cli,nom:c.nom,pl:c.pl,semaforo:SEM[c.sem][0]});flat.push({mes:c.mes,canal:c.canal,cli:c.cli,nom:c.nom,pl:c.pl,semaforo:SEM[c.sem][0],mat:'',txt:'Total '+c.nom,ven:c.ven,ret:c.ret,tot:c.tot,cajas:c.cajas});}saveFile(`rti_canal_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(cols,flat),'text/csv');return;}const v=view==='admin'?'base':view;const V=VIEWS[v];const data=v===view?lastData:V.data(M);saveFile(`rti_${v}_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(V.cols,data),'text/csv');});
+$('bExport').addEventListener('click',()=>{if(view==='canal'){const cols=[['mes','Mes'],['canal','Canal'],['cli','Cliente'],['nom','Name Socio'],['pl','Placa'],['semaforo','Semáforo'],['mat','Material'],['txt','Texto breve de material'],['ven','Venta'],['ret','Retorno'],['tot','Total general'],['cajas','Cajas']];const flat=[];for(const c of canalRows){for(const g of c.env)flat.push({...g,mes:c.mes,canal:c.canal,cli:c.cli,nom:c.nom,pl:c.pl,semaforo:SEM[c.sem][0]});flat.push({mes:c.mes,canal:c.canal,cli:c.cli,nom:c.nom,pl:c.pl,semaforo:SEM[c.sem][0],mat:'',txt:'Total '+c.nom,ven:c.ven,ret:c.ret,tot:c.tot,cajas:c.cajas});}saveFile(`rti_canal_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(cols,flat),'text/csv');return;}const v=view==='admin'?'base':view;const V=VIEWS[v];if(v==='base'&&v!==view){ensureRange(true).then(()=>{RM=collect(dayRE);saveFile(`rti_base_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(V.cols,V.data(RM)),'text/csv');});return;}const data=v===view?lastData:V.data(M);saveFile(`rti_${v}_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(V.cols,data),'text/csv');});
 $('view').addEventListener('click',async e=>{
   const cs=e.target.closest('th[data-cs]');if(cs){const k=cs.dataset.cs;cSort=cSort.k===k?{k,dir:-cSort.dir}:{k,dir:['ven','tot','cajas'].includes(k)?1:(k==='ret'?-1:1)};renderCanal();return;}
   const tg=e.target.closest('tr[data-tg]');if(tg){const k=tg.dataset.tg;if(k[0]==='m'){closedM.has(k)?closedM.delete(k):closedM.add(k);}else{const S=k[0]==='k'?openK:openC;S.has(k)?S.delete(k):S.add(k);}renderCanal();return;}
   const cb=e.target.closest('[data-canal]');if(cb){$('fPmo').value=cb.dataset.canal;refresh();return;}
+  const mb=e.target.closest('[data-more]');if(mb){const k=mb.dataset.more;showN.set(k,(showN.get(k)||PAGE)+PAGE);renderCanal();return;}
   const sb=e.target.closest('[data-sem]');if(sb){semF=sb.dataset.sem;renderCanal();return;}
-  if(e.target.id==='cOpen'||e.target.id==='cOpenK'){const t=canalData();for(const [mk,m] of t){closedM.delete('m:'+mk);for(const [cn,c] of m){openC.add('c:'+mk+'|'+cn);if(e.target.id==='cOpenK')for(const cli of c.keys())openK.add('k:'+mk+'|'+cn+'|'+cli);}}renderCanal();return;}
-  if(e.target.id==='cClose'){openC.clear();openK.clear();renderCanal();return;}
+  if(e.target.id==='cOpen'||e.target.id==='cOpenK'){for(const {mk,can} of canalModel()){closedM.delete('m:'+mk);for(const {cn,list} of can){openC.add('c:'+mk+'|'+cn);if(e.target.id==='cOpenK')for(const x of list)openK.add('k:'+mk+'|'+cn+'|'+x.cli);}}renderCanal();return;}
+  if(e.target.id==='cClose'){openC.clear();openK.clear();showN.clear();renderCanal();return;}
   if(e.target.id==='bClose'){selCli=null;refresh();return;}
-  if(e.target.id==='bExpCli'){const rows=VIEWS.base.data(M.filter(r=>r.cli===selCli));saveFile(`rti_cliente_${selCli}.csv`,csv(VIEWS.base.cols,rows),'text/csv');return;}
-  if(e.target.id==='bBackup'){const all={version:2,params:{mat:P.mat,cmv:P.cmv,soc:P.soc,fuente:P.fuente,cli:P.cli},rti:[...rti.values()].map(d=>({fecha:d.meta.fecha,t:encR(d.rows)})),rut:[...rut.values()].map(d=>({meta:d.meta,cli:d.cli}))};saveFile('respaldo_rti.json',JSON.stringify(all),'application/json');return;}
+  if(e.target.id==='bExpCli'){await ensureRange(true);const rows=VIEWS.base.data(collect(dayRE).filter(r=>r.cli===selCli));saveFile(`rti_cliente_${selCli}.csv`,csv(VIEWS.base.cols,rows),'text/csv');return;}
+  if(e.target.id==='bBackup'){loading(true,'Preparando respaldo…');await pool([...rti.keys()].map(f=>()=>ensureRaw(f)),fn=>fn());await pool([...rutMeta.keys()].map(f=>()=>ensureRut(f)),fn=>fn());loading(false);const all={version:3,params:{mat:P.mat,cmv:P.cmv,soc:P.soc,fuente:P.fuente,cli:P.cli},rti:[...rti.values()].map(d=>({fecha:d.meta.fecha,t:encR(d.raw)})),rut:[...rut.values()].map(d=>({meta:{fecha:d.meta.fecha,archivo:d.meta.archivo},cli:d.cli}))};saveFile('respaldo_rti.json',JSON.stringify(all),'application/json');return;}
   const del=e.target.closest('[data-del]');if(del){if(!del.dataset.armed){del.dataset.armed='1';del.textContent='¿Seguro? Toca otra vez';return;}
-    const [k,f]=del.dataset.del.split('|');del.textContent='Borrando…';try{if(k==='rti'){const m=rti.get(f).meta;if(db){await delBlob(`rti/${f}`,0,m.partes);await db.doc(`rti/${f}`).delete();}rti.delete(f);}else{if(db)await db.doc(`ruteros/${f}`).delete();rut.delete(f);}}catch(err){banner('No se pudo borrar: '+(err.code||err.message));}refresh();return;}
+    const [k,f]=del.dataset.del.split('|');del.textContent='Borrando…';try{if(k==='rti')await delRti(f);else await delRut(f);}catch(err){banner('No se pudo borrar: '+(err.code||err.message));}refresh();return;}
   const th=e.target.closest('th[data-k]');if(th&&!th.closest('.detail')){const k=th.dataset.k;if(k[0]==='_')return;if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=-1;}refresh();return;}
   const tr=e.target.closest('tr.click');if(tr&&!tr.closest('.detail')&&VIEWS[view].click)VIEWS[view].click(lastData[+tr.dataset.i]);
 });
 $('view').addEventListener('change',async e=>{if(e.target.id!=='restore')return;const f=e.target.files[0];if(!f)return;
-  try{const j=JSON.parse(await f.text());const p=j.params||{};Object.assign(P,{mat:p.mat||P.mat,cmv:p.cmv||P.cmv,soc:p.soc||P.soc,fuente:p.fuente||P.fuente,cli:p.cli||{}});P.cliN=Object.keys(P.cli).length;await saveParams();await saveSocios();await saveClientes();
-    for(const d of j.rti||[])await saveRti(decR(d.t,d.fecha));for(const d of j.rut||[])await saveRut(d.meta.fecha,d.meta.archivo,d.cli);setRange(true);refresh();banner('');}catch(err){banner('El respaldo no se pudo restaurar: '+(err.message||err.code));}});
+  try{const j=JSON.parse(await f.text());const p=j.params||{};Object.assign(P,{mat:p.mat||P.mat,cmv:p.cmv||P.cmv,soc:p.soc||P.soc,fuente:p.fuente||P.fuente,cli:p.cli||{}});P.cliN=Object.keys(P.cli).length;bump();await saveParams();await saveSocios();await saveClientes();
+    for(const d of j.rti||[])await saveRti(decR(d.t,d.fecha));for(const d of j.rut||[])await saveRut(d.meta.fecha,d.meta.archivo,d.cli);setRange(true);await go();banner('');}catch(err){banner('El respaldo no se pudo restaurar: '+(err.message||err.code));}});
 
 refresh();
 let rol='lector',started=false;
