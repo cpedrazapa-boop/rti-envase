@@ -80,6 +80,13 @@ tr.g1 td.neg{color:#ff9b85}
 tr.gt td{font-weight:700;border-top:2px solid var(--ink)}
 .tw{display:inline-block;width:1.1em}
 .chk{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}.chk input{width:20px;height:20px;min-height:0}
+.pv{table-layout:fixed;min-width:860px}
+.pv th:nth-child(1){width:30%}.pv th:nth-child(2){width:11%}.pv th:nth-child(3){width:23%}.pv th.n{width:9%}
+.pv td{white-space:normal;padding:7px 10px}.pv td.n{white-space:nowrap}
+.pv thead th{position:sticky;top:0;z-index:1;border-bottom:2px solid var(--ink)}
+.pv td.l2{padding-left:26px}.pv td.l3{padding-left:44px;font-weight:500}
+.pv tr.c1 td{border-top:1px solid var(--mute)}
+.pv td.pl{font-size:13px;color:var(--mute)}
 .canalbar{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:10px 12px}
 table.nw td{white-space:nowrap}td.d{white-space:nowrap}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:9.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:9em;margin-inline-start:-9em;color:var(--mute);font-size:12px}.stack td:empty{display:none}.stack td.n{text-align:start}}
@@ -389,12 +396,12 @@ function renderCanal(){
       if(soloPend)rows=rows.filter(g=>g.tot<0);if(!rows.length)continue;
       rows.sort((a,b)=>a.nom.localeCompare(b.nom,'es')||a.cli.localeCompare(b.cli)||a.txt.localeCompare(b.txt));
       mRows.push(...rows);canalRows.push(...rows);const ck='c:'+mk+'|'+cn,open=openC.has(ck);
-      mHtml+=`<tr class="g2" data-tg="${esc(ck)}"><td></td><td colspan="5"><span class="tw">${open?'▾':'▸'}</span>${esc(cn)} <span class="tag">${fmt(new Set(rows.map(g=>g.cli)).size)} clientes</span></td>${tots(sumG(rows))}</tr>`;
-      if(open)mHtml+=rows.map(g=>`<tr><td></td><td></td><td>${esc(g.cli)}</td><td>${esc(g.nom)}</td><td>${esc(g.pl)}</td><td>${esc(g.txt)}</td>${tots(g)}</tr>`).join('');}
+      mHtml+=`<tr class="g2" data-tg="${esc(ck)}"><td colspan="3" class="l2"><span class="tw">${open?'▾':'▸'}</span>${esc(cn)} <span class="tag">${fmt(new Set(rows.map(g=>g.cli)).size)} clientes</span></td>${tots(sumG(rows))}</tr>`;
+      if(open)mHtml+=rows.map((g,i)=>{const first=i===0||rows[i-1].cli!==g.cli;return `<tr class="${first?'c1':''}"><td class="l3">${first?esc(g.nom||'Cliente '+g.cli):''}</td><td class="pl">${first?esc(g.pl):''}</td><td>${esc(g.txt)}</td>${tots(g)}</tr>`;}).join('');}
     if(!mRows.length)continue;all.push(...mRows);const mkk='m:'+mk,mOpen=!closedM.has(mkk);
-    html+=`<tr class="g1" data-tg="${esc(mkk)}"><td colspan="6"><span class="tw">${mOpen?'▾':'▸'}</span>${esc(mesName)}</td>${tots(sumG(mRows))}</tr>`+(mOpen?mHtml:'');}
+    html+=`<tr class="g1" data-tg="${esc(mkk)}"><td colspan="3"><span class="tw">${mOpen?'▾':'▸'}</span>${esc(mesName)}</td>${tots(sumG(mRows))}</tr>`+(mOpen?mHtml:'');}
   $('view').innerHTML=`<div class="canalbar"><label class="chk"><input type="checkbox" id="cPend" ${soloPend?'checked':''}> Solo los que deben (total negativo)</label><button class="ghost" id="cOpen">Abrir todo</button><button class="ghost" id="cClose">Cerrar todo</button></div>`+
-   (all.length?`<div class="scroll"><table class="nw"><thead><tr><th>Mes</th><th>Canal</th><th>Cliente</th><th>Name Socio</th><th>Placa</th><th>Texto breve de material</th><th class="n">Venta</th><th class="n">Retorno</th><th class="n">Total general</th><th class="n">Cajas</th></tr></thead><tbody>${html}<tr class="gt"><td colspan="6">Total general</td>${tots(sumG(all))}</tr></tbody></table></div><p class="note">Toca el mes o el canal para abrir o cerrar. TAT = No PMO, SOCIOS = PMO (Libro 2). Cajas = Total general ÷ factor del envase.</p>`:'<div class="empty">Nada coincide con los filtros.</div>');
+   (all.length?`<div class="scroll"><table class="pv"><thead><tr><th>Mes / Canal / Cliente</th><th>Placa</th><th>Envase</th><th class="n">Venta</th><th class="n">Retorno</th><th class="n">Total general</th><th class="n">Cajas</th></tr></thead><tbody>${html}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(all))}</tr></tbody></table></div><p class="note">Toca el mes o el canal para abrir o cerrar. TAT = No PMO, SOCIOS = PMO (Libro 2). Cajas = Total general ÷ factor del envase.</p>`:'<div class="empty">Nada coincide con los filtros.</div>');
 }
 function renderAdmin(){
   const fr=[...rti.keys()].sort().reverse(),fu=[...rut.keys()].sort().reverse();
