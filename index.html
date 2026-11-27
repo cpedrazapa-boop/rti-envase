@@ -87,6 +87,9 @@ tr.gt td{font-weight:700;border-top:2px solid var(--ink)}
 .pv td.l2{padding-left:26px}.pv td.l3{padding-left:44px;font-weight:500}
 .pv tr.c1 td{border-top:1px solid var(--mute)}
 .pv td.pl{font-size:13px;color:var(--mute)}
+.pv th.srt{cursor:pointer;user-select:none;color:var(--ink);font-weight:700}
+.pv th.srt:hover{background:var(--soft)}
+.pv th .ar{font-size:11px;color:var(--mute)}.pv th.on .ar{color:var(--brick)}
 .canalbar{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:10px 12px}
 table.nw td{white-space:nowrap}td.d{white-space:nowrap}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:9.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:9em;margin-inline-start:-9em;color:var(--mute);font-size:12px}.stack td:empty{display:none}.stack td.n{text-align:start}}
@@ -380,7 +383,11 @@ function detalle(c){
   <div><h2>Saldo por envase</h2>${table([['mat','Material'],['txt','Envase'],['ven','Vendido','n'],['ret','Retornado','n'],['sal','Saldo','n'],['cajas','Saldo cajas','n',1],['ult','Último mov.'],['st','Estatus']],ev,{limit:100})}</div>
   <div><h2>Movimientos</h2>${table([['f','Fecha'],['hora','Hora'],['cmv','CMv'],['mov','Movimiento'],['txt','Envase'],['und','Unidades','n'],['cajas','Cajas','n',1],['hlt','HL','n',3],['ref','Referencia'],['doc','Doc.material'],['pl','Placa (rutero)']],mov,{limit:300})}</div></div>`;
 }
-const openC=new Set(),closedM=new Set();let soloPend=false,canalRows=[];
+const openC=new Set(),closedM=new Set();let soloPend=false,canalRows=[],cSort={k:'nom',dir:1};
+function sortCanal(rows){const k=cSort.k,d=cSort.dir,isNum=['ven','ret','tot','cajas'].includes(k);
+  const agg=new Map();for(const g of rows){const a=agg.get(g.cli)||(isNum?0:'');agg.set(g.cli,isNum?a+g[k]:(a||String(g[k]||'')));}
+  const cmp=(x,y)=>isNum?x-y:String(x).localeCompare(String(y),'es',{numeric:true});
+  rows.sort((a,b)=>(cmp(agg.get(a.cli),agg.get(b.cli))*d)||a.nom.localeCompare(b.nom,'es')||a.cli.localeCompare(b.cli)||(cmp(isNum?a[k]:a.txt,isNum?b[k]:b.txt)*(isNum?d:1)));}
 function canalData(){const tree=new Map();
   for(const r of filtQ(M)){const mk=r.f.slice(0,7);let m=tree.get(mk);if(!m){m=new Map();tree.set(mk,m);}let c=m.get(r.canal);if(!c){c=new Map();m.set(r.canal,c);}
     const k=r.cli+'|'+r.mat;let g=c.get(k);if(!g){g={cli:r.cli,nom:r.nom,mat:r.mat,txt:r.txt,f:r.factor,ven:0,ret:0,_p:new Set()};c.set(k,g);}
@@ -396,14 +403,14 @@ function renderCanal(){
     for(const cn of ['TAT','SOCIOS']){const c=canales.get(cn);if(!c)continue;
       let rows=[...c.values()].map(g=>({...g,mes:mesName,canal:cn,tot:g.ven+g.ret,cajas:g.f?(g.ven+g.ret)/g.f:0,pl:[...g._p].join(', ')}));
       if(soloPend)rows=rows.filter(g=>g.tot<0);if(!rows.length)continue;
-      rows.sort((a,b)=>a.nom.localeCompare(b.nom,'es')||a.cli.localeCompare(b.cli)||a.txt.localeCompare(b.txt));
+      rows.forEach(g=>{if(!g.nom)g.nom='Cliente '+g.cli;});sortCanal(rows);
       mRows.push(...rows);canalRows.push(...rows);const ck='c:'+mk+'|'+cn,open=openC.has(ck);
       mHtml+=`<tr class="g2" data-tg="${esc(ck)}"><td colspan="3" class="l2"><span class="tw">${open?'▾':'▸'}</span>${esc(cn)} <span class="tag">${fmt(new Set(rows.map(g=>g.cli)).size)} clientes</span></td>${tots(sumG(rows))}</tr>`;
-      if(open)mHtml+=rows.map((g,i)=>{const first=i===0||rows[i-1].cli!==g.cli;return `<tr class="${first?'c1':''}"><td class="l3">${first?esc(g.nom||'Cliente '+g.cli):''}</td><td class="pl">${first?esc(g.pl):''}</td><td>${esc(g.txt)}</td>${tots(g)}</tr>`;}).join('');}
+      if(open)mHtml+=rows.map((g,i)=>{const first=i===0||rows[i-1].cli!==g.cli;return `<tr class="${first?'c1':''}"><td class="l3">${first?esc(g.nom):''}</td><td class="pl">${first?esc(g.pl):''}</td><td>${esc(g.txt)}</td>${tots(g)}</tr>`;}).join('');}
     if(!mRows.length)continue;all.push(...mRows);const mkk='m:'+mk,mOpen=!closedM.has(mkk);
     html+=`<tr class="g1" data-tg="${esc(mkk)}"><td colspan="3"><span class="tw">${mOpen?'▾':'▸'}</span>${esc(mesName)}</td>${tots(sumG(mRows))}</tr>`+(mOpen?mHtml:'');}
   $('view').innerHTML=`<div class="canalbar"><label class="chk"><input type="checkbox" id="cPend" ${soloPend?'checked':''}> Solo los que deben (total negativo)</label><button class="ghost" id="cOpen">Abrir todo</button><button class="ghost" id="cClose">Cerrar todo</button></div>`+
-   (all.length?`<div class="scroll"><table class="pv"><thead><tr><th>Mes / Canal / Cliente</th><th>Placa</th><th>Envase</th><th class="n">Venta</th><th class="n">Retorno</th><th class="n">Total general</th><th class="n">Cajas</th></tr></thead><tbody>${html}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(all))}</tr></tbody></table></div><p class="note">Toca el mes o el canal para abrir o cerrar. TAT = No PMO, SOCIOS = PMO (Libro 2). Cajas = Total general ÷ factor del envase.</p>`:'<div class="empty">Nada coincide con los filtros.</div>');
+   (all.length?`<div class="scroll"><table class="pv"><thead><tr>${[['nom','Mes / Canal / Cliente'],['pl','Placa'],['txt','Envase'],['ven','Venta','n'],['ret','Retorno','n'],['tot','Total general','n'],['cajas','Cajas','n']].map(([k,l,n])=>`<th class="${n||''} srt${cSort.k===k?' on':''}" data-cs="${k}" title="Ordenar">${esc(l)} <span class="ar">${cSort.k===k?(cSort.dir>0?'▲':'▼'):'⇅'}</span></th>`).join('')}</tr></thead><tbody>${html}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(all))}</tr></tbody></table></div><p class="note">Toca un título de columna para ordenar de menor a mayor o de mayor a menor (los clientes se ordenan por su total y sus envases van debajo). Toca el mes o el canal para abrir o cerrar. TAT = No PMO, SOCIOS = PMO (Libro 2). Cajas = Total general ÷ factor del envase.</p>`:'<div class="empty">Nada coincide con los filtros.</div>');
 }
 function renderAdmin(){
   const fr=[...rti.keys()].sort().reverse(),fu=[...rut.keys()].sort().reverse();
@@ -443,6 +450,7 @@ let qt;$('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(refr
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v);});
 $('bExport').addEventListener('click',()=>{if(view==='canal'){const cols=[['mes','Mes'],['canal','Canal'],['cli','Cliente'],['nom','Name Socio'],['pl','Placa'],['mat','Material'],['txt','Texto breve de material'],['ven','Venta'],['ret','Retorno'],['tot','Total general'],['cajas','Cajas']];saveFile(`rti_canal_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(cols,canalRows),'text/csv');return;}const v=view==='admin'?'base':view;const V=VIEWS[v];const data=v===view?lastData:V.data(M);saveFile(`rti_${v}_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(V.cols,data),'text/csv');});
 $('view').addEventListener('click',async e=>{
+  const cs=e.target.closest('th[data-cs]');if(cs){const k=cs.dataset.cs;cSort=cSort.k===k?{k,dir:-cSort.dir}:{k,dir:['ven','tot','cajas'].includes(k)?1:(k==='ret'?-1:1)};renderCanal();return;}
   const tg=e.target.closest('tr[data-tg]');if(tg){const k=tg.dataset.tg;if(k[0]==='m'){closedM.has(k)?closedM.delete(k):closedM.add(k);}else{openC.has(k)?openC.delete(k):openC.add(k);}renderCanal();return;}
   if(e.target.id==='cOpen'){const t=canalData();for(const [mk,m] of t){closedM.delete('m:'+mk);for(const cn of m.keys())openC.add('c:'+mk+'|'+cn);}renderCanal();return;}
   if(e.target.id==='cClose'){openC.clear();renderCanal();return;}
