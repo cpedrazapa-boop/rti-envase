@@ -74,6 +74,7 @@ tr.click{cursor:pointer}
 #gate .box{background:var(--panel);border-radius:12px;padding:32px;max-width:460px;width:100%;display:grid;gap:14px}
 #gate h1{font-size:30px}
 .userbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;font-size:14px;color:var(--mute);margin-bottom:8px}
+.pstat{font-size:13.5px;margin:0;color:var(--mute)}.pstat .ok{color:var(--ok)}.pstat .no{color:var(--brick)}
 tr.g1 td{background:var(--ink);color:var(--bg);font-weight:700;cursor:pointer}
 tr.g2 td{background:var(--soft);font-weight:700;cursor:pointer}
 tr.g1 td.neg{color:#ff9b85}
@@ -129,6 +130,7 @@ table.nw td{white-space:nowrap}td.d{white-space:nowrap}
         <label class="btn" for="file">Elegir archivos<input id="file" type="file" multiple class="hide" accept=".pdf,.xls,.xlsx,.txt"></label>
         <label class="f">Fecha del rutero si el nombre no la trae<input type="date" id="fallbackDate"></label>
       </div>
+      <p class="pstat" id="pstat"></p>
       <ul class="log" id="log"></ul>
     </div>
     <div class="kpis">
@@ -280,11 +282,13 @@ function libro1(table){const hi=table.findIndex(r=>r.some(c=>nk(c)==='factor')&&
 function libro2(table){const hi=table.findIndex(r=>r.some(c=>nk(c)==='codigosocio'));if(hi<0)return false;const h=table[hi].map(nk),c=n=>h.indexOf(n);const soc={};
   for(const r of table.slice(hi+1)){const k=r[c('codigosocio')];if(k==null||k==='')continue;soc[String(k).trim()]=[r[c('nombresocio')]||'',r[c('sociedad')]||'',String(r[c('regionaldestino')]||'').trim(),r[c('comentario')]||'PMO'];}
   return soc;}
-async function saveParams(){if(!db)return;await db.doc('params/base').set({j:JSON.stringify({mat:P.mat,cmv:P.cmv,soc:P.soc,fuente:P.fuente})});}
+async function saveParams(){if(!db)return;await db.doc('params/base').set({j:JSON.stringify({mat:P.mat,cmv:P.cmv,fuente:{libro1:P.fuente.libro1}})});}
+async function saveSocios(){if(!db)return;await db.doc('params/socios').set({j:JSON.stringify({soc:P.soc,fuente:P.fuente.libro2})});}
 async function saveClientes(){if(!db)return;const prev=(await db.doc('params/clientes').get()).data()?.partes||0;const n=await putBlob('params/clientes',JSON.stringify(P.cli));if(prev>n)await delBlob('params/clientes',n,prev);await db.doc('params/clientes').set({partes:n,total:Object.keys(P.cli).length,fuente:P.fuente.libro1});}
 
 // ---------- carga de archivos ----------
-async function handleFiles(files){
+let readyRes;const ready=new Promise(r=>readyRes=r);
+async function handleFiles(files){if(db){const li=document.createElement('li');li.textContent='Esperando que terminen de leerse los datos guardados…';$('log').prepend(li);await ready;li.remove();}
   for(const f of files){const li=document.createElement('li');$('log').prepend(li);li.textContent=f.name+': leyendo…';
     try{li.className='ok';li.textContent=await handleOne(f,li);}catch(e){li.className='err';li.textContent=`${f.name}: ${e.code==='permission-denied'?'tu usuario no tiene permiso para cargar (rol lector)':e.code==='quota_exceeded'?'el almacenamiento está lleno; borra días viejos en "Cargas y parámetros"':(e.message||e.code)}`;}}
   setRange(true);refresh();
@@ -305,7 +309,7 @@ async function handleOne(f,li){
   for(const name of wb.SheetNames){const t=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:''});
     const l1=libro1(t);if(l1){Object.assign(P.mat,l1.mat);if(Object.keys(l1.cmv).length)P.cmv=l1.cmv;P.cli=l1.cli;P.cliN=Object.keys(l1.cli).length;P.fuente.libro1=f.name+' · '+new Date().toLocaleDateString('es-CO');await saveParams();await saveClientes();
       return `Libro 1: ${Object.keys(l1.mat).length} materiales de envase, ${fmt(P.cliN)} clientes en el maestro`;}
-    const l2=libro2(t);if(l2){P.soc=l2;P.fuente.libro2=f.name+' · '+new Date().toLocaleDateString('es-CO');await saveParams();return `Libro 2: ${Object.keys(l2).length} socios PMO`;}
+    const l2=libro2(t);if(l2){P.soc=l2;P.fuente.libro2=f.name+' · '+new Date().toLocaleDateString('es-CO');await saveSocios();return `Libro 2: ${Object.keys(l2).length} socios PMO`;}
     const rows=rowsFromTable(t);if(rows&&rows.length){const r=await saveRti(rows);return `RTI ${r.dias[0]} a ${r.dias[r.dias.length-1]}: ${fmt(rows.length)} líneas, ${r.nuevos} documentos nuevos${r.reemp?`, ${r.reemp} reemplazados`:''}`;}}
   throw new Error('no reconozco el archivo (esperaba rutero, RTI, Libro 1 o Libro 2)');
 }
@@ -365,7 +369,8 @@ function table(cols,data,{click,limit=500,stack=true,sk,sd}={}){
   const body=data.slice(0,limit).map((g,i)=>`<tr${click?` class="click" data-i="${i}"`:''}>${cols.map(c=>cell(g,c)).join('')}</tr>`).join('');
   return `<div class="scroll"><table class="${stack?'stack':'nw'}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div><p class="note">${fmt(data.length)} fila(s)${data.length>limit?`; se muestran ${limit}, exporta para verlas todas`:''}.${click?' Toca un cliente para ver su detalle por envase y fecha.':''}</p>`;}
 
-function refresh(){
+function pstat(){const n=Object.keys(P.soc).length;$('pstat').innerHTML=`Parámetros: Libro 1 ${P.cliN?'<b class=ok>✓</b> '+fmt(P.cliN)+' clientes':'<b class=no>✗ falta</b>'} · Libro 2 ${n?'<b class=ok>✓</b> '+n+' socios PMO':'<b class=no>✗ falta</b>'}`;}
+function refresh(){pstat();
   const fr=[...rti.keys()].sort(),fu=[...rut.keys()].sort();
   $('sub').textContent=fr.length||fu.length?`RTI: ${fr.length} día(s)${fr.length?` (${fr[0]} a ${fr[fr.length-1]})`:''} · Ruteros: ${fu.length} día(s) · Maestro de clientes: ${P.cliN?fmt(P.cliN):'sin cargar'}.`:'Aún no hay datos. Arrastra la descarga RTI de SAP y el rutero del día; la primera vez, carga también el Libro 1 y el Libro 2.';
   M=build();
@@ -453,12 +458,13 @@ function banner(t){const b=$('banner');b.textContent=t;b.classList.toggle('hide'
 
 // ---------- carga inicial ----------
 async function loadAll(){const timer=setTimeout(()=>banner('Los datos guardados todavía no responden; la vista puede estar incompleta.'),10000);
-  try{const pb=await db.doc('params/base').get();if(pb.exists){const raw=pb.data();const d=raw.j?JSON.parse(raw.j):raw;P.mat={...d.mat};P.cmv={...d.cmv};P.soc={...d.soc};P.fuente={...d.fuente};}
+  try{const pb=await db.doc('params/base').get();if(pb.exists){const raw=pb.data(),d=raw.j?JSON.parse(raw.j):raw;P.mat={...P.mat,...(d.mat||{})};if(d.cmv)P.cmv={...d.cmv};if(d.soc&&Object.keys(d.soc).length)P.soc={...d.soc};if(d.fuente&&d.fuente.libro1)P.fuente.libro1=d.fuente.libro1;if(d.fuente&&d.fuente.libro2&&d.soc&&Object.keys(d.soc).length)P.fuente.libro2=d.fuente.libro2;}
+    const ps=await db.doc('params/socios').get();if(ps.exists){const d=JSON.parse(ps.data().j||'{}');if(d.soc&&Object.keys(d.soc).length){P.soc=d.soc;P.fuente.libro2=d.fuente||P.fuente.libro2;}}
     const pc=await db.doc('params/clientes').get();if(pc.exists){P.cli=JSON.parse(await getBlob('params/clientes',pc.data().partes)||'{}');P.cliN=Object.keys(P.cli).length;}
     for(const d of (await db.collection('ruteros').get()).docs){const x=d.data();rut.set(x.fecha,{meta:{fecha:x.fecha,archivo:x.archivo,clientes:x.clientes,cargado:x.cargado},cli:x.cj?JSON.parse(x.cj):(x.cli||{})});}
     for(const d of (await db.collection('rti').get()).docs){const meta=d.data();rti.set(meta.fecha,{meta,rows:decR(await getBlob(`rti/${meta.fecha}`,meta.partes),meta.fecha)});}
     clearTimeout(timer);banner('');}catch(e){clearTimeout(timer);banner('No se pudieron leer los datos guardados ('+(e.code||e.message)+').');}
-  setRange();refresh();}
+  setRange();refresh();readyRes();}
 
 // ---------- eventos ----------
 const drop=$('drop');
@@ -486,7 +492,7 @@ $('view').addEventListener('click',async e=>{
   const tr=e.target.closest('tr.click');if(tr&&!tr.closest('.detail')&&VIEWS[view].click)VIEWS[view].click(lastData[+tr.dataset.i]);
 });
 $('view').addEventListener('change',async e=>{if(e.target.id!=='restore')return;const f=e.target.files[0];if(!f)return;
-  try{const j=JSON.parse(await f.text());const p=j.params||{};Object.assign(P,{mat:p.mat||P.mat,cmv:p.cmv||P.cmv,soc:p.soc||P.soc,fuente:p.fuente||P.fuente,cli:p.cli||{}});P.cliN=Object.keys(P.cli).length;await saveParams();await saveClientes();
+  try{const j=JSON.parse(await f.text());const p=j.params||{};Object.assign(P,{mat:p.mat||P.mat,cmv:p.cmv||P.cmv,soc:p.soc||P.soc,fuente:p.fuente||P.fuente,cli:p.cli||{}});P.cliN=Object.keys(P.cli).length;await saveParams();await saveSocios();await saveClientes();
     for(const d of j.rti||[])await saveRti(decR(d.t,d.fecha));for(const d of j.rut||[])await saveRut(d.meta.fecha,d.meta.archivo,d.cli);setRange(true);refresh();banner('');}catch(err){banner('El respaldo no se pudo restaurar: '+(err.message||err.code));}});
 
 refresh();
