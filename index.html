@@ -302,8 +302,10 @@ async function handleOne(f,li){
 function weeknum(f){const [y,m,d]=f.split('-').map(Number);const j=Date.UTC(y,0,1),doy=Math.round((Date.UTC(y,m-1,d)-j)/864e5);return Math.floor((doy+new Date(j).getUTCDay())/7)+1;}
 function nombre(c){let best='',bf='';for(const [f,d] of rut){const x=d.cli[c];if(x&&x.n&&f>=bf){best=x.n;bf=f;}}return best||P.cli[c]||(P.soc[c]||[])[0]||'';}
 function placa(c,f){const d=rut.get(f);return d&&d.cli[c]?d.cli[c].pl.join(', '):'';}
+const CAJA={320:30,330:30,750:16,850:13,1000:13};
+function factorCaja(m){const cc=+m[4]||+(String(m[0]).match(/(\d{3,4})/)||[])[1]||0;return CAJA[cc]||m[1]||0;}
 function enrich(r){const m=P.mat[r.mat]||['',0,'',0,0];const hl=(m[4]||0)/100000;const mov=P.cmv[r.cmv]||'';const hlt=r.und*hl;const soc=P.soc[r.cli];
-  return {...r,txt:m[0],tipo:m[2],factor:m[1],hl,hlt,mes:MESES[+r.f.slice(5,7)-1],mov,nom:'',wk:weeknum(r.f),dia:+r.f.slice(8),hlr:mov==='Venta'?0:hlt,hlv:mov==='Venta'?hlt:0,pmo:soc?soc[3]||'PMO':'No PMO',canal:soc?'SOCIOS':'TAT',cajas:m[1]?r.und/m[1]:0,pl:placa(r.cli,r.f)};}
+  return {...r,txt:m[0],tipo:m[2],factor:factorCaja(m),hl,hlt,mes:MESES[+r.f.slice(5,7)-1],mov,nom:'',wk:weeknum(r.f),dia:+r.f.slice(8),hlr:mov==='Venta'?0:hlt,hlv:mov==='Venta'?hlt:0,pmo:soc?soc[3]||'PMO':'No PMO',canal:soc?'SOCIOS':'TAT',cajas:factorCaja(m)?r.und/factorCaja(m):0,pl:placa(r.cli,r.f)};}
 const nameCache=new Map();
 function build(){
   nameCache.clear();const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999',pm=$('fPmo').value;
@@ -405,12 +407,12 @@ function renderCanal(){
 }
 function renderAdmin(){
   const fr=[...rti.keys()].sort().reverse(),fu=[...rut.keys()].sort().reverse();
-  const mats=Object.entries(P.mat).map(([k,v])=>({mat:k,txt:v[0],factor:v[1],tipo:v[2],est:v[3],cc:v[4],hl:v[4]/100000}));
+  const mats=Object.entries(P.mat).map(([k,v])=>({mat:k,txt:v[0],factor:factorCaja(v),tipo:v[2],est:v[3],cc:v[4],hl:v[4]/100000}));
   $('view').innerHTML=`<div class="pad" style="display:grid;gap:26px">
   <div><h2>Descargas RTI cargadas</h2>${fr.length?`<div class="scroll"><table><thead><tr><th>Fecha contable</th><th class="n">Líneas</th><th>Última carga</th><th></th></tr></thead><tbody>${fr.map(f=>{const m=rti.get(f).meta;return `<tr><td>${esc(f)}</td><td class="n">${fmt(m.filas)}</td><td>${esc((m.cargado||'').slice(0,16).replace('T',' '))}</td><td><button class="ghost" data-del="rti|${esc(f)}">Borrar</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="note">Sin descargas.</p>'}</div>
   <div><h2>Ruteros cargados</h2>${fu.length?`<div class="row">${fu.map(f=>`<span class="tag">${esc(f)} · ${fmt(rut.get(f).meta.clientes)} clientes</span><button class="ghost" data-del="rut|${esc(f)}">Borrar</button>`).join('')}</div>`:'<p class="note">Sin ruteros.</p>'}</div>
   <div><h2>Parámetros</h2><p class="note" style="padding:0 0 8px">Libro 1: ${esc(P.fuente.libro1)} · ${P.cliN?fmt(P.cliN)+' clientes en el maestro':'maestro de clientes sin cargar (el nombre sale del rutero)'}<br>Libro 2: ${esc(P.fuente.libro2)} · ${Object.keys(P.soc).length} socios PMO<br>Movimientos: ${Object.entries(P.cmv).map(([k,v])=>esc(k+' = '+v)).join(' · ')}</p>
-   ${table([['mat','Material'],['txt','Descripción'],['factor','Factor','n'],['tipo','Tipo'],['est','Factor estibas','n'],['cc','CC','n'],['hl','HL por unidad','n',5]],mats,{limit:200})}</div>
+   ${table([['mat','Material'],['txt','Descripción'],['factor','Unidades por caja','n'],['tipo','Tipo'],['est','Factor estibas','n'],['cc','CC','n'],['hl','HL por unidad','n',5]],mats,{limit:200})}</div>
   <div><h2>Respaldo</h2><div class="row"><button class="ghost" id="bBackup">Descargar respaldo completo (JSON)</button><label class="btn ghost" for="restore">Restaurar respaldo<input type="file" id="restore" accept=".json" class="hide"></label></div></div></div>`;
 }
 
