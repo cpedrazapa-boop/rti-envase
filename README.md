@@ -33,7 +33,7 @@ Para que alguien entre solo a ver, con **usuario + clave de 4 dígitos**:
    - Correo: `USUARIO@rti-envase.app` (ej. `visualizacion@rti-envase.app`).
    - Contraseña: `rti-` seguido de los 4 dígitos (ej. para la clave 4821 → `rti-4821`).
 3. Firestore → `usuarios` → documento con ID `USUARIO@rti-envase.app`, campo `rol` = `lector`.
-4. En la página, esa persona escribe solo el usuario (ej. `visualizacion`) y los 4 dígitos.
+4. En la página la persona solo escribe la clave de 4 dígitos: el usuario `visualizacion` va fijo.
 
 Para cambiar la clave: Authentication → Usuarios → ⋮ → Restablecer contraseña (o borrar y crear de nuevo).
 
