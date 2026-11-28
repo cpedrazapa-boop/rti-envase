@@ -20,7 +20,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
-.wrap{max-width:1320px;margin:0 auto;padding:0 max(3.5vw,16px)}
+.wrap{max-width:1760px;margin:0 auto;padding:0 max(2.5vw,16px)}
 h1,h2,.v,.num{font-family:"Inter Tight",Inter,system-ui,sans-serif}
 h2{font-size:19px;margin:0 0 8px;letter-spacing:-.01em}
 .lead{color:var(--mute);margin:0}
@@ -125,6 +125,8 @@ tr.click{cursor:pointer}
 .loadbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--deep);color:#f3efe6;border:1px solid rgba(227,167,47,.5);border-radius:999px;padding:9px 18px;font-size:14px;z-index:15;box-shadow:var(--shadow)}
 table.nw td{white-space:nowrap}td.d{white-space:nowrap}
 /* tabla por canal */
+.pv tr.dd td{cursor:pointer;font-weight:600;border-top:1px solid var(--line)}.pv tr.dd:hover td{background:var(--soft)}
+.pv tr.ct td{font-weight:700;background:light-dark(#f1ede4,#1c1a15);border-bottom:2px solid var(--line)}
 .canalbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px 6px}
 .seg{font-size:11.5px;color:var(--mute);min-width:74px;font-weight:600;letter-spacing:.04em;text-transform:none}
 .chip{min-height:36px;padding:0 13px;border-radius:20px;background:var(--panel);color:var(--ink);border:1px solid var(--line);font-size:13.5px;font-weight:500}
@@ -153,6 +155,10 @@ tr.gt td{font-weight:700;border-top:2px solid var(--ink);font-family:"Inter Tigh
 .semc{font-weight:600;font-size:13px;margin-left:12px;white-space:nowrap;color:var(--ink)}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:9.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:9em;margin-inline-start:-9em;color:var(--mute);font-size:12px}.stack td:empty{display:none}.stack td.n{text-align:start}.lift{margin-top:-80px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(min-width:1200px){.hero{padding:10px 0 78px}.hero h1{font-size:clamp(24px,2.2vw,34px);margin:2px 0 2px}.hero .sub{margin-bottom:12px;font-size:13.5px}
+  .hgrid{grid-template-columns:minmax(300px,.9fr) minmax(0,3.6fr);gap:12px}.glass{padding:14px 18px}.gauge{gap:16px}.gauge svg{width:96px;height:96px}.gauge .v{font-size:34px}
+  .kpis{grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.kpi{padding:14px 14px;display:flex;flex-direction:column;justify-content:center}.kpi .v{font-size:clamp(20px,1.7vw,27px)}
+  .lift{margin-top:-60px}.appbar .wrap{min-height:58px;padding-block:6px}}
 #gArc{transition:stroke-dashoffset .8s cubic-bezier(.2,.7,.2,1)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -222,6 +228,7 @@ tr.gt td{font-weight:700;border-top:2px solid var(--ink);font-family:"Inter Tigh
 
   <div class="tabs" role="tablist" id="tabs">
     <button role="tab" data-v="canal" aria-selected="true">Tabla por canal</button>
+    <button role="tab" data-v="diario" aria-selected="false">Detalle por día</button>
     <button role="tab" data-v="cliente" aria-selected="false">Resumen por cliente</button>
     <button role="tab" data-v="ref" aria-selected="false">Pendientes por referencia</button>
     <button role="tab" data-v="envase" aria-selected="false">Por envase</button>
@@ -514,6 +521,7 @@ function refresh(){pstat();
    $('hTitle').textContent=M.length?`${fmt(hc.r+hc.a)} clientes con envase pendiente ${rango}`.trim():'Retorno de envase por cliente';}
   if(view==='admin')return renderAdmin();
   if(view==='canal')return renderCanal();
+  if(view==='diario')return renderDiario();
   if(!rti.size){$('view').innerHTML='<div class="empty">Carga la descarga RTI de SAP para construir la base.</div>';return;}
   if(view==='base'&&!rawReady()){$('view').innerHTML='<div class="empty">Cargando el detalle línea a línea del rango…</div>';ensureRange(true).then(()=>{if(view==='base')refresh();});return;}
   if(view==='base')RM=collect(dayRE);
@@ -584,6 +592,41 @@ function renderCanal(){
   $('view').innerHTML=(noSoc?`<div class="banner" style="margin:12px">Falta cargar el <b>Libro 2</b> (socios PMO): mientras no esté, todos los clientes salen como TAT y SOCIOS queda vacío. Arrastra el Libro 2 en la zona de carga una sola vez.</div>`:'')+`<div class="canalbar"><span class="seg">Canal</span>${cchip('','Todos')}${cchip('no','TAT')}${cchip('si','SOCIOS')}<span class="sp"></span><button class="chip" id="cOpen">Abrir canales</button><button class="chip" id="cOpenK">Abrir clientes</button><button class="chip" id="cClose">Cerrar todo</button></div><div class="canalbar" style="padding-top:0"><span class="seg">Semáforo</span>${chip('','Todos',cnt.r+cnt.a+cnt.v)}${chip('r',dot('r')+'Debe unidades',cnt.r)}${chip('a',dot('a')+'Cumple unidades, no 1 a 1',cnt.a)}${chip('v',dot('v')+'Cumple 1 a 1',cnt.v)}${chip('ra','Rojo + amarillo',cnt.r+cnt.a)}${multi?'<span class="note" style="display:inline;padding:0 6px">conteos por cliente y mes</span>':''}</div>`+
    (all.length?`<div class="scroll"><table class="pv"><thead><tr>${[['nom','Mes / Canal / Cliente'],['pl','Placa'],['txt','Envase'],['ven','Venta','n'],['ret','Retorno','n'],['tot','Total general','n'],['cajas','Cajas','n']].map(([k,l,n])=>`<th class="${n||''} srt${cSort.k===k?' on':''}" data-cs="${k}" title="Ordenar">${esc(l)} <span class="ar">${cSort.k===k?(cSort.dir>0?'▲':'▼'):'⇅'}</span></th>`).join('')}</tr></thead><tbody>${html}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(all))}</tr></tbody></table></div><p class="note">Semáforo por cliente: ${dot('v')}verde = devolvió cada referencia completa (1 a 1) · ${dot('a')}amarillo = el total de unidades cuadra, pero falta alguna referencia · ${dot('r')}rojo = debe unidades. Toca un cliente para ver sus envases; toca un título para ordenar. TAT = No PMO, SOCIOS = PMO (Libro 2).</p>`:'<div class="empty">Nada coincide con los filtros.</div>');
 }
+// ---------- Detalle por día: cliente → fecha → envase ----------
+const openDC=new Set(),openDD=new Set();let dSort='debe',dShow=60,dRows=[],dSem='';
+const fdate=f=>f.slice(8)+'/'+f.slice(5,7)+'/'+f.slice(0,4);
+function diarioModel(){const m=new Map();
+  for(const r of filtQ(M)){let c=m.get(r.cli);if(!c){c={cli:r.cli,nom:r.nom||('Cliente '+r.cli),canal:r.canal,_p:new Set(),days:new Map(),env:new Map()};m.set(r.cli,c);}
+    let d=c.days.get(r.f);if(!d){d={f:r.f,env:new Map(),pl:''};c.days.set(r.f,d);}if(r.pl){d.pl=r.pl;for(const p of r.pl.split(', '))c._p.add(p);}
+    let e=d.env.get(r.mat);if(!e){e={mat:r.mat,txt:r.txt,fac:r.factor,ven:0,ret:0};d.env.set(r.mat,e);}
+    let t=c.env.get(r.mat);if(!t){t={ven:0,ret:0};c.env.set(r.mat,t);}
+    if(r.mov==='Venta'){e.ven+=r.und;t.ven+=r.und;}else{e.ret+=r.und;t.ret+=r.und;}}
+  const out=[];
+  for(const c of m.values()){const days=[...c.days.values()].sort((a,b)=>a.f.localeCompare(b.f)).map(d=>{const env=[...d.env.values()].map(e=>({...e,tot:e.ven+e.ret,cajas:e.fac?(e.ven+e.ret)/e.fac:0})).sort((a,b)=>a.txt.localeCompare(b.txt,'es'));return {...d,env,...sumG(env)};});
+    const t=sumG(days);let neg=false;for(const v of c.env.values())if(v.ven+v.ret<0)neg=true;
+    out.push({...c,days,...t,pl:[...c._p].join(', '),sem:t.tot<0?'r':neg?'a':'v'});}
+  return out;}
+function renderDiario(){
+  let list=diarioModel();const cnt={r:0,a:0,v:0};for(const c of list)cnt[c.sem]++;
+  if(dSem)list=list.filter(c=>dSem.includes(c.sem));
+  list.sort(dSort==='nom'?(a,b)=>a.nom.localeCompare(b.nom,'es'):(a,b)=>a.tot-b.tot||a.nom.localeCompare(b.nom,'es'));dRows=list;
+  const auto=list.length<=3;
+  const num=(v,d=0)=>`<td class="n${v<0?' neg':''}">${esc(fmt(v,d))}</td>`;const tots=t=>num(t.ven)+num(t.ret)+num(t.tot)+num(t.cajas);
+  const H=[];
+  for(const c of list.slice(0,dShow)){const ck='c|'+c.cli,co=openDC.has(ck)!==auto;
+    H.push(`<tr class="g2" data-dt="${esc(ck)}"><td colspan="3" class="l2"><span class="tw">${co?'▾':'▸'}</span>${dot(c.sem)}${esc(c.nom)} <span class="tag">${esc(c.canal)}</span> <span class="semc">${fmt(c.days.length)} día${c.days.length>1?'s':''}${c.pl?' · '+esc(c.pl):''}</span></td>${tots(c)}</tr>`);
+    if(!co)continue;
+    for(const d of c.days){const dk='d|'+c.cli+'|'+d.f,op=openDD.has(dk)!==auto;
+      H.push(`<tr class="dd" data-dt="${esc(dk)}"><td class="l3"><span class="tw">${op?'▾':'▸'}</span>${esc(fdate(d.f))}</td><td class="pl">${esc(d.pl)}</td><td class="pl">${fmt(d.env.length)} envase${d.env.length>1?'s':''}</td>${tots(d)}</tr>`);
+      if(op)for(const e of d.env)H.push(`<tr class="ev"><td></td><td></td><td class="l4">${dot(e.tot<0?'r':'v')}${esc(e.txt)}</td>${tots(e)}</tr>`);}
+    H.push(`<tr class="ct"><td colspan="3">Total ${esc(c.nom)}</td>${tots(c)}</tr>`);}
+  if(list.length>dShow)H.push(`<tr class="more"><td colspan="7"><button class="chip" id="dMore">Mostrar ${fmt(Math.min(60,list.length-dShow))} clientes más</button> <span class="note" style="display:inline">· se ven ${fmt(dShow)} de ${fmt(list.length)}</span></td></tr>`);
+  const chip=(v,l,n)=>`<button class="chip${dSem===v?' on':''}" data-dsem="${v}">${l} <b>${fmt(n)}</b></button>`;
+  $('view').innerHTML=`<div class="canalbar"><span class="seg">Semáforo</span>${chip('','Todos',cnt.r+cnt.a+cnt.v)}${chip('r',dot('r')+'Debe unidades',cnt.r)}${chip('a',dot('a')+'No 1 a 1',cnt.a)}${chip('v',dot('v')+'Cumple 1 a 1',cnt.v)}${chip('ra','Rojo + amarillo',cnt.r+cnt.a)}<span class="sp"></span>
+    <span class="seg" style="min-width:0">Ordenar</span><button class="chip${dSort==='debe'?' on':''}" data-dsort="debe">Más debe primero</button><button class="chip${dSort==='nom'?' on':''}" data-dsort="nom">Nombre</button>
+    <button class="chip" id="dOpen">Abrir clientes</button><button class="chip" id="dOpenAll">Abrir días</button><button class="chip" id="dClose">Cerrar todo</button></div>`+
+   (list.length?`<div class="scroll"><table class="pv"><thead><tr><th>Cliente / Fecha</th><th>Placa</th><th>Envase</th><th class="n">Venta</th><th class="n">Retorno</th><th class="n">Total general</th><th class="n">Cajas</th></tr></thead><tbody>${H.join('')}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(list))}</tr></tbody></table></div>
+   <p class="note">Toca un cliente para ver sus días y un día para ver sus envases. Si buscas un cliente (por nombre, código o placa) se abre completo. Exportar baja una fila por cliente, día y envase.</p>`:'<div class="empty">Nada coincide con los filtros.</div>');}
 function renderAdmin(){
   const fr=[...rti.keys()].sort().reverse(),fu=[...rutMeta.keys()].sort().reverse();
   const mats=Object.entries(P.mat).map(([k,v])=>({mat:k,txt:v[0],factor:factorCaja(v),tipo:v[2],est:v[3],cc:v[4],hl:v[4]/100000}));
@@ -627,11 +670,20 @@ $('file').addEventListener('change',ev=>{handleFiles([...ev.target.files]);ev.ta
 ['fDesde','fHasta'].forEach(id=>$(id).addEventListener('change',go));['fPmo','fSt'].forEach(id=>$(id).addEventListener('change',refresh));
 let qt;$('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(refresh,250);});
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v);});
-$('bExport').addEventListener('click',()=>{if(view==='canal'){const cols=[['mes','Mes'],['canal','Canal'],['cli','Cliente'],['nom','Name Socio'],['pl','Placa'],['semaforo','Semáforo'],['mat','Material'],['txt','Texto breve de material'],['ven','Venta'],['ret','Retorno'],['tot','Total general'],['cajas','Cajas']];const flat=[];for(const c of canalRows){for(const g of c.env)flat.push({...g,mes:c.mes,canal:c.canal,cli:c.cli,nom:c.nom,pl:c.pl,semaforo:SEM[c.sem][0]});flat.push({mes:c.mes,canal:c.canal,cli:c.cli,nom:c.nom,pl:c.pl,semaforo:SEM[c.sem][0],mat:'',txt:'Total '+c.nom,ven:c.ven,ret:c.ret,tot:c.tot,cajas:c.cajas});}saveFile(`rti_canal_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(cols,flat),'text/csv');return;}const v=view==='admin'?'base':view;const V=VIEWS[v];if(v==='base'&&v!==view){ensureRange(true).then(()=>{RM=collect(dayRE);saveFile(`rti_base_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(V.cols,V.data(RM)),'text/csv');});return;}const data=v===view?lastData:V.data(M);saveFile(`rti_${v}_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(V.cols,data),'text/csv');});
+$('bExport').addEventListener('click',()=>{if(view==='diario'){const cols=[['cli','Cliente'],['nom','Name Socio'],['canal','Canal'],['fx','Fe.contab.'],['pl','Placa'],['mat','Material'],['txt','Texto breve de material'],['ven','Venta'],['ret','Retorno'],['tot','Total general'],['cajas','Cajas']];const flat=[];
+    for(const c of dRows){for(const d of c.days){for(const e of d.env)flat.push({...e,cli:c.cli,nom:c.nom,canal:c.canal,fx:fdate(d.f),pl:d.pl});flat.push({cli:c.cli,nom:c.nom,canal:c.canal,fx:'Total '+fdate(d.f),pl:d.pl,mat:'',txt:'',ven:d.ven,ret:d.ret,tot:d.tot,cajas:d.cajas});}flat.push({cli:c.cli,nom:c.nom,canal:c.canal,fx:'Total cliente',pl:c.pl,mat:'',txt:'',ven:c.ven,ret:c.ret,tot:c.tot,cajas:c.cajas});}
+    saveFile(`rti_detalle_dia_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(cols,flat),'text/csv');return;}
+  if(view==='canal'){const cols=[['mes','Mes'],['canal','Canal'],['cli','Cliente'],['nom','Name Socio'],['pl','Placa'],['semaforo','Semáforo'],['mat','Material'],['txt','Texto breve de material'],['ven','Venta'],['ret','Retorno'],['tot','Total general'],['cajas','Cajas']];const flat=[];for(const c of canalRows){for(const g of c.env)flat.push({...g,mes:c.mes,canal:c.canal,cli:c.cli,nom:c.nom,pl:c.pl,semaforo:SEM[c.sem][0]});flat.push({mes:c.mes,canal:c.canal,cli:c.cli,nom:c.nom,pl:c.pl,semaforo:SEM[c.sem][0],mat:'',txt:'Total '+c.nom,ven:c.ven,ret:c.ret,tot:c.tot,cajas:c.cajas});}saveFile(`rti_canal_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(cols,flat),'text/csv');return;}const v=view==='admin'?'base':view;const V=VIEWS[v];if(v==='base'&&v!==view){ensureRange(true).then(()=>{RM=collect(dayRE);saveFile(`rti_base_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(V.cols,V.data(RM)),'text/csv');});return;}const data=v===view?lastData:V.data(M);saveFile(`rti_${v}_${$('fDesde').value}_${$('fHasta').value}.csv`,csv(V.cols,data),'text/csv');});
 $('view').addEventListener('click',async e=>{
   const cs=e.target.closest('th[data-cs]');if(cs){const k=cs.dataset.cs;cSort=cSort.k===k?{k,dir:-cSort.dir}:{k,dir:['ven','tot','cajas'].includes(k)?1:(k==='ret'?-1:1)};renderCanal();return;}
   const tg=e.target.closest('tr[data-tg]');if(tg){const k=tg.dataset.tg;if(k[0]==='m'){closedM.has(k)?closedM.delete(k):closedM.add(k);}else{const S=k[0]==='k'?openK:openC;S.has(k)?S.delete(k):S.add(k);}renderCanal();return;}
   const cb=e.target.closest('[data-canal]');if(cb){$('fPmo').value=cb.dataset.canal;refresh();return;}
+  const dt=e.target.closest('tr[data-dt]');if(dt){const k=dt.dataset.dt;const S=k[0]==='c'?openDC:openDD;S.has(k)?S.delete(k):S.add(k);renderDiario();return;}
+  const ds=e.target.closest('[data-dsem]');if(ds){dSem=ds.dataset.dsem;dShow=60;renderDiario();return;}
+  const dso=e.target.closest('[data-dsort]');if(dso){dSort=dso.dataset.dsort;renderDiario();return;}
+  if(e.target.id==='dMore'){dShow+=60;renderDiario();return;}
+  if(e.target.id==='dOpen'||e.target.id==='dOpenAll'){const auto=dRows.length<=3;openDC.clear();if(e.target.id==='dOpenAll')openDD.clear();if(!auto)for(const c of dRows.slice(0,dShow)){openDC.add('c|'+c.cli);if(e.target.id==='dOpenAll')for(const d of c.days)openDD.add('d|'+c.cli+'|'+d.f);}renderDiario();return;}
+  if(e.target.id==='dClose'){openDC.clear();openDD.clear();if(dRows.length<=3)for(const c of dRows)openDC.add('c|'+c.cli);renderDiario();return;}
   const mb=e.target.closest('[data-more]');if(mb){const k=mb.dataset.more;showN.set(k,(showN.get(k)||PAGE)+PAGE);renderCanal();return;}
   const sb=e.target.closest('[data-sem]');if(sb){semF=sb.dataset.sem;renderCanal();return;}
   if(e.target.id==='cOpen'||e.target.id==='cOpenK'){for(const {mk,can} of canalModel()){closedM.delete('m:'+mk);for(const {cn,list} of can){openC.add('c:'+mk+'|'+cn);if(e.target.id==='cOpenK')for(const x of list)openK.add('k:'+mk+'|'+cn+'|'+x.cli);}}renderCanal();return;}
