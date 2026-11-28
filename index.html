@@ -125,8 +125,21 @@ tr.click{cursor:pointer}
 .loadbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--deep);color:#f3efe6;border:1px solid rgba(227,167,47,.5);border-radius:999px;padding:9px 18px;font-size:14px;z-index:15;box-shadow:var(--shadow)}
 table.nw td{white-space:nowrap}td.d{white-space:nowrap}
 /* tabla por canal */
-.pv tr.dd td{cursor:pointer;font-weight:600;border-top:1px solid var(--line)}.pv tr.dd:hover td{background:var(--soft)}
-.pv tr.ct td{font-weight:700;background:light-dark(#f1ede4,#1c1a15);border-bottom:2px solid var(--line)}
+.pvt{table-layout:fixed;min-width:900px;border-collapse:separate;border-spacing:0}
+.pvt th:nth-child(1){width:24%}.pvt th:nth-child(2){width:11%}.pvt th:nth-child(3){width:23%}.pvt th.n{width:10.5%}
+.pvt thead th{border-bottom:2px solid var(--ink);padding:10px 12px;font-size:12.5px;color:var(--ink);font-weight:700;background:light-dark(#e9eef5,#1b2230)}
+.pvt td{padding:3px 12px;font-size:14px;font-weight:500;line-height:1.3;border-bottom:1px solid var(--line);white-space:normal}
+.pvt td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.pvt td.cn{vertical-align:top;background:light-dark(#dfe9f6,#1a2433);border-right:1px solid light-dark(#c3d3ea,#2a3850);border-bottom:2px solid light-dark(#b8cbe6,#2f3e57);cursor:pointer;padding-top:6px}
+.pvt td.cn b{font-weight:700}
+.pvt td.dc{vertical-align:top;background:light-dark(#f1f5fa,#161d29);border-right:1px solid var(--line);cursor:pointer;font-weight:600;padding-top:4px}
+.pvt .tg{display:inline-block;width:1.25em;color:var(--ink);font-weight:700}
+.pvt .cmeta{font-size:12px;color:var(--mute);font-weight:500;margin:2px 0 0 1.25em}
+.pvt tr.pt td{background:light-dark(#e6e2d6,#24211b);font-weight:700}
+.pvt tr.ptc td{background:light-dark(#cfdcef,#22304a);font-weight:700;border-bottom:2px solid var(--ink)}
+.pvt td.mut{color:var(--mute)}
+.pvt tr.gt td{font-weight:700;border-top:2px solid var(--ink);font-family:"Inter Tight",sans-serif;font-size:15px}
+.pvt td.neg{color:var(--red);font-weight:600}
 .canalbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px 6px}
 .seg{font-size:11.5px;color:var(--mute);min-width:74px;font-weight:600;letter-spacing:.04em;text-transform:none}
 .chip{min-height:36px;padding:0 13px;border-radius:20px;background:var(--panel);color:var(--ink);border:1px solid var(--line);font-size:13.5px;font-weight:500}
@@ -592,8 +605,8 @@ function renderCanal(){
   $('view').innerHTML=(noSoc?`<div class="banner" style="margin:12px">Falta cargar el <b>Libro 2</b> (socios PMO): mientras no esté, todos los clientes salen como TAT y SOCIOS queda vacío. Arrastra el Libro 2 en la zona de carga una sola vez.</div>`:'')+`<div class="canalbar"><span class="seg">Canal</span>${cchip('','Todos')}${cchip('no','TAT')}${cchip('si','SOCIOS')}<span class="sp"></span><button class="chip" id="cOpen">Abrir canales</button><button class="chip" id="cOpenK">Abrir clientes</button><button class="chip" id="cClose">Cerrar todo</button></div><div class="canalbar" style="padding-top:0"><span class="seg">Semáforo</span>${chip('','Todos',cnt.r+cnt.a+cnt.v)}${chip('r',dot('r')+'Debe unidades',cnt.r)}${chip('a',dot('a')+'Cumple unidades, no 1 a 1',cnt.a)}${chip('v',dot('v')+'Cumple 1 a 1',cnt.v)}${chip('ra','Rojo + amarillo',cnt.r+cnt.a)}${multi?'<span class="note" style="display:inline;padding:0 6px">conteos por cliente y mes</span>':''}</div>`+
    (all.length?`<div class="scroll"><table class="pv"><thead><tr>${[['nom','Mes / Canal / Cliente'],['pl','Placa'],['txt','Envase'],['ven','Venta','n'],['ret','Retorno','n'],['tot','Total general','n'],['cajas','Cajas','n']].map(([k,l,n])=>`<th class="${n||''} srt${cSort.k===k?' on':''}" data-cs="${k}" title="Ordenar">${esc(l)} <span class="ar">${cSort.k===k?(cSort.dir>0?'▲':'▼'):'⇅'}</span></th>`).join('')}</tr></thead><tbody>${html}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(all))}</tr></tbody></table></div><p class="note">Semáforo por cliente: ${dot('v')}verde = devolvió cada referencia completa (1 a 1) · ${dot('a')}amarillo = el total de unidades cuadra, pero falta alguna referencia · ${dot('r')}rojo = debe unidades. Toca un cliente para ver sus envases; toca un título para ordenar. TAT = No PMO, SOCIOS = PMO (Libro 2).</p>`:'<div class="empty">Nada coincide con los filtros.</div>');
 }
-// ---------- Detalle por día: cliente → fecha → envase ----------
-const openDC=new Set(),openDD=new Set();let dSort='debe',dShow=60,dRows=[],dSem='';
+// ---------- Detalle por día: cliente → fecha → envase (forma de tabla dinámica) ----------
+const closedDC=new Set(),closedDD=new Set();let dSort='debe',dShow=25,dRows=[],dSem='';
 const fdate=f=>f.slice(8)+'/'+f.slice(5,7)+'/'+f.slice(0,4);
 function diarioModel(){const m=new Map();
   for(const r of filtQ(M)){let c=m.get(r.cli);if(!c){c={cli:r.cli,nom:r.nom||('Cliente '+r.cli),canal:r.canal,_p:new Set(),days:new Map(),env:new Map()};m.set(r.cli,c);}
@@ -610,23 +623,27 @@ function renderDiario(){
   let list=diarioModel();const cnt={r:0,a:0,v:0};for(const c of list)cnt[c.sem]++;
   if(dSem)list=list.filter(c=>dSem.includes(c.sem));
   list.sort(dSort==='nom'?(a,b)=>a.nom.localeCompare(b.nom,'es'):(a,b)=>a.tot-b.tot||a.nom.localeCompare(b.nom,'es'));dRows=list;
-  const auto=list.length<=3;
   const num=(v,d=0)=>`<td class="n${v<0?' neg':''}">${esc(fmt(v,d))}</td>`;const tots=t=>num(t.ven)+num(t.ret)+num(t.tot)+num(t.cajas);
-  const H=[];
-  for(const c of list.slice(0,dShow)){const ck='c|'+c.cli,co=openDC.has(ck)!==auto;
-    H.push(`<tr class="g2" data-dt="${esc(ck)}"><td colspan="3" class="l2"><span class="tw">${co?'▾':'▸'}</span>${dot(c.sem)}${esc(c.nom)} <span class="tag">${esc(c.canal)}</span> <span class="semc">${fmt(c.days.length)} día${c.days.length>1?'s':''}${c.pl?' · '+esc(c.pl):''}</span></td>${tots(c)}</tr>`);
-    if(!co)continue;
-    for(const d of c.days){const dk='d|'+c.cli+'|'+d.f,op=openDD.has(dk)!==auto;
-      H.push(`<tr class="dd" data-dt="${esc(dk)}"><td class="l3"><span class="tw">${op?'▾':'▸'}</span>${esc(fdate(d.f))}</td><td class="pl">${esc(d.pl)}</td><td class="pl">${fmt(d.env.length)} envase${d.env.length>1?'s':''}</td>${tots(d)}</tr>`);
-      if(op)for(const e of d.env)H.push(`<tr class="ev"><td></td><td></td><td class="l4">${dot(e.tot<0?'r':'v')}${esc(e.txt)}</td>${tots(e)}</tr>`);}
-    H.push(`<tr class="ct"><td colspan="3">Total ${esc(c.nom)}</td>${tots(c)}</tr>`);}
-  if(list.length>dShow)H.push(`<tr class="more"><td colspan="7"><button class="chip" id="dMore">Mostrar ${fmt(Math.min(60,list.length-dShow))} clientes más</button> <span class="note" style="display:inline">· se ven ${fmt(dShow)} de ${fmt(list.length)}</span></td></tr>`);
+  const H=[];let zebra=0;
+  for(const c of list.slice(0,dShow)){const ck='c|'+c.cli,co=!closedDC.has(ck);zebra^=1;
+    const name=`<span class="tg">${co?'⊟':'⊞'}</span>${dot(c.sem)}<b>${esc(c.nom)}</b><div class="cmeta"><span class="tag">${esc(c.canal)}</span> ${fmt(c.days.length)} día${c.days.length>1?'s':''}${c.pl?' · '+esc(c.pl):''}</div>`;
+    if(!co){H.push(`<tr class="pc z${zebra}"><td class="cn" data-dt="${esc(ck)}">${name}</td><td></td><td class="mut">${fmt(c.days.length)} días</td>${tots(c)}</tr>`);continue;}
+    let span=0;for(const d of c.days)span+=closedDD.has('d|'+c.cli+'|'+d.f)?1:d.env.length+1;
+    let first=true;
+    for(const d of c.days){const dk='d|'+c.cli+'|'+d.f,dop=!closedDD.has(dk);
+      const cn=first?`<td class="cn" rowspan="${span}" data-dt="${esc(ck)}">${name}</td>`:'';first=false;
+      const dc=`<span class="tg">${dop?'⊟':'⊞'}</span>${esc(fdate(d.f))}${d.pl?`<div class="cmeta">${esc(d.pl)}</div>`:''}`;
+      if(!dop){H.push(`<tr class="pc z${zebra}">${cn}<td class="dc" data-dt="${esc(dk)}">${dc}</td><td class="mut">${fmt(d.env.length)} envase${d.env.length>1?'s':''}</td>${tots(d)}</tr>`);continue;}
+      d.env.forEach((e,k)=>{H.push(`<tr class="pc z${zebra}">${k===0?cn:''}${k===0?`<td class="dc" rowspan="${d.env.length}" data-dt="${esc(dk)}">${dc}</td>`:''}<td>${esc(e.txt)}</td>${tots(e)}</tr>`);});
+      H.push(`<tr class="pt z${zebra}"><td colspan="2">Total ${esc(fdate(d.f))}</td>${tots(d)}</tr>`);}
+    H.push(`<tr class="ptc"><td colspan="3">Total ${esc(c.nom)}</td>${tots(c)}</tr>`);}
+  if(list.length>dShow)H.push(`<tr class="more"><td colspan="7"><button class="chip" id="dMore">Mostrar ${fmt(Math.min(25,list.length-dShow))} clientes más</button> <span class="note" style="display:inline">· se ven ${fmt(dShow)} de ${fmt(list.length)}</span></td></tr>`);
   const chip=(v,l,n)=>`<button class="chip${dSem===v?' on':''}" data-dsem="${v}">${l} <b>${fmt(n)}</b></button>`;
   $('view').innerHTML=`<div class="canalbar"><span class="seg">Semáforo</span>${chip('','Todos',cnt.r+cnt.a+cnt.v)}${chip('r',dot('r')+'Debe unidades',cnt.r)}${chip('a',dot('a')+'No 1 a 1',cnt.a)}${chip('v',dot('v')+'Cumple 1 a 1',cnt.v)}${chip('ra','Rojo + amarillo',cnt.r+cnt.a)}<span class="sp"></span>
     <span class="seg" style="min-width:0">Ordenar</span><button class="chip${dSort==='debe'?' on':''}" data-dsort="debe">Más debe primero</button><button class="chip${dSort==='nom'?' on':''}" data-dsort="nom">Nombre</button>
-    <button class="chip" id="dOpen">Abrir clientes</button><button class="chip" id="dOpenAll">Abrir días</button><button class="chip" id="dClose">Cerrar todo</button></div>`+
-   (list.length?`<div class="scroll"><table class="pv"><thead><tr><th>Cliente / Fecha</th><th>Placa</th><th>Envase</th><th class="n">Venta</th><th class="n">Retorno</th><th class="n">Total general</th><th class="n">Cajas</th></tr></thead><tbody>${H.join('')}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(list))}</tr></tbody></table></div>
-   <p class="note">Toca un cliente para ver sus días y un día para ver sus envases. Si buscas un cliente (por nombre, código o placa) se abre completo. Exportar baja una fila por cliente, día y envase.</p>`:'<div class="empty">Nada coincide con los filtros.</div>');}
+    <button class="chip" id="dOpenAll">Expandir todo</button><button class="chip" id="dCloseDays">Contraer días</button><button class="chip" id="dClose">Contraer clientes</button></div>`+
+   (list.length?`<div class="scroll"><table class="pvt"><thead><tr><th>Name Socio</th><th>Fe.contab.</th><th>Texto breve de material</th><th class="n">Venta</th><th class="n">Retorno</th><th class="n">Total general</th><th class="n">Cajas</th></tr></thead><tbody>${H.join('')}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(list))}</tr></tbody></table></div>
+   <p class="note">Toca ⊟ / ⊞ en el cliente o en la fecha para contraer o expandir, como en la tabla dinámica. Exportar baja una fila por cliente, día y envase con sus totales.</p>`:'<div class="empty">Nada coincide con los filtros.</div>');}
 function renderAdmin(){
   const fr=[...rti.keys()].sort().reverse(),fu=[...rutMeta.keys()].sort().reverse();
   const mats=Object.entries(P.mat).map(([k,v])=>({mat:k,txt:v[0],factor:factorCaja(v),tipo:v[2],est:v[3],cc:v[4],hl:v[4]/100000}));
@@ -678,12 +695,13 @@ $('view').addEventListener('click',async e=>{
   const cs=e.target.closest('th[data-cs]');if(cs){const k=cs.dataset.cs;cSort=cSort.k===k?{k,dir:-cSort.dir}:{k,dir:['ven','tot','cajas'].includes(k)?1:(k==='ret'?-1:1)};renderCanal();return;}
   const tg=e.target.closest('tr[data-tg]');if(tg){const k=tg.dataset.tg;if(k[0]==='m'){closedM.has(k)?closedM.delete(k):closedM.add(k);}else{const S=k[0]==='k'?openK:openC;S.has(k)?S.delete(k):S.add(k);}renderCanal();return;}
   const cb=e.target.closest('[data-canal]');if(cb){$('fPmo').value=cb.dataset.canal;refresh();return;}
-  const dt=e.target.closest('tr[data-dt]');if(dt){const k=dt.dataset.dt;const S=k[0]==='c'?openDC:openDD;S.has(k)?S.delete(k):S.add(k);renderDiario();return;}
-  const ds=e.target.closest('[data-dsem]');if(ds){dSem=ds.dataset.dsem;dShow=60;renderDiario();return;}
+  const dt=e.target.closest('td[data-dt]');if(dt){const k=dt.dataset.dt;const S=k[0]==='c'?closedDC:closedDD;S.has(k)?S.delete(k):S.add(k);renderDiario();return;}
+  const ds=e.target.closest('[data-dsem]');if(ds){dSem=ds.dataset.dsem;dShow=25;renderDiario();return;}
   const dso=e.target.closest('[data-dsort]');if(dso){dSort=dso.dataset.dsort;renderDiario();return;}
-  if(e.target.id==='dMore'){dShow+=60;renderDiario();return;}
-  if(e.target.id==='dOpen'||e.target.id==='dOpenAll'){const auto=dRows.length<=3;openDC.clear();if(e.target.id==='dOpenAll')openDD.clear();if(!auto)for(const c of dRows.slice(0,dShow)){openDC.add('c|'+c.cli);if(e.target.id==='dOpenAll')for(const d of c.days)openDD.add('d|'+c.cli+'|'+d.f);}renderDiario();return;}
-  if(e.target.id==='dClose'){openDC.clear();openDD.clear();if(dRows.length<=3)for(const c of dRows)openDC.add('c|'+c.cli);renderDiario();return;}
+  if(e.target.id==='dMore'){dShow+=25;renderDiario();return;}
+  if(e.target.id==='dOpenAll'){closedDC.clear();closedDD.clear();renderDiario();return;}
+  if(e.target.id==='dCloseDays'){closedDC.clear();for(const c of dRows.slice(0,dShow))for(const d of c.days)closedDD.add('d|'+c.cli+'|'+d.f);renderDiario();return;}
+  if(e.target.id==='dClose'){for(const c of dRows.slice(0,dShow))closedDC.add('c|'+c.cli);renderDiario();return;}
   const mb=e.target.closest('[data-more]');if(mb){const k=mb.dataset.more;showN.set(k,(showN.get(k)||PAGE)+PAGE);renderCanal();return;}
   const sb=e.target.closest('[data-sem]');if(sb){semF=sb.dataset.sem;renderCanal();return;}
   if(e.target.id==='cOpen'||e.target.id==='cOpenK'){for(const {mk,can} of canalModel()){closedM.delete('m:'+mk);for(const {cn,list} of can){openC.add('c:'+mk+'|'+cn);if(e.target.id==='cOpenK')for(const x of list)openK.add('k:'+mk+'|'+cn+'|'+x.cli);}}renderCanal();return;}
