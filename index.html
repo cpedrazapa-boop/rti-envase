@@ -194,7 +194,7 @@ tr.gt td{font-weight:700;border-top:2px solid var(--ink);font-family:"Inter Tigh
   <div id="drop" class="drop hide">
     <div class="dh"><b class="t">Cargar archivos del día</b><button class="ghost" type="button" id="bUpClose">Cerrar</button></div>
     <dl class="kinds">
-      <dt>Rutero</dt><dd>PDF de Rutero de ventas: nombre del cliente y placa. La fecha sale del nombre del archivo.</dd>
+      <dt>Rutero</dt><dd>Rutero de ventas en PDF o en Excel (.xlsx): nombre del cliente y placa. La fecha sale del nombre del archivo.</dd>
       <dt>RTI</dt><dd>Descarga de SAP (.XLS): movimientos 921, 922, 927 y 928. Si vuelves a cargar un documento, se reemplaza y no se duplica.</dd>
       <dt>Parámetros</dt><dd>Libro 1 (materiales y maestro de clientes) y Libro 2 (socios PMO). Solo hace falta cargarlos de nuevo cuando cambien.</dd>
     </dl>
@@ -256,42 +256,69 @@ tr.gt td{font-weight:700;border-top:2px solid var(--ink);font-family:"Inter Tigh
 <script>
 {
 const DEF={"mat": {"3500005": ["Envase Costeñita 175R", 38, "Envases", 54, 175], "3500159": ["Caja Plástica Café 330cc X 30", 1, "Caja", 45, 0], "3500162": ["Envase Marron 330R", 30, "Envases", 45, 330], "3500207": ["BOTELLA MARRON 225R", 38, "Envases", 54, 225], "3500213": ["Envase Flint 330R", 30, "Envases", 45, 330], "3500231": ["Caja Plástica Café 225cc X 38", 1, "Caja", 54, 0], "3500232": ["Envase Green 330R", 30, "Envases", 45, 330], "3500373": ["Envase Marron 750R", 16, "Envases", 36, 750], "3500374": ["CAJA PLASTICA MARRON 750cc x 16", 1, "Caja", 36, 0], "3500383": ["Envase Flint 750R", 16, "Envases", 36, 750], "3500446": ["Envase Marron Club Col 330R", 30, "Envases", 45, 330], "3500472": ["Envase Flint 175R", 38, "Envases", 54, 175], "3500887": ["BOTELLA FLINT 1000R", 13, "Envases", 36, 1000], "3500888": ["BOTELLA MARRON 1000CC", 13, "Envases", 36, 1000], "3501211": ["CAJA PLASTICA MARRON 1000cc x13", 1, "Caja", 36, 0], "3501224": ["CAJA PLASTICA MARRON 250cc x38", 1, "Caja", 45, 0], "3501225": ["BOTELLA FLINT 250 CC", 38, "Envases", 54, 250], "3500024": ["CILINDRO CO2 20 kg", 1, "Cilindro", 1, 0], "3500025": ["Barril Acero INOX DIN 30 LT", 1, "Barril", 9, 0], "3500026": ["Barril Acero INOX DIN 50 LT", 1, "Barril", 9, 0], "3500042": ["Estiba Cerv Madera 1360X1150", 1, "Estiba", 1, 0], "3500052": ["Bombona 30 HLTS", 1, "Caja", 1, 0], "3500163": ["Estiba Cerv Madera 1280X1080X120", 1, "Estiba", 1, 0], "3500311": ["ESTIBA CERV MADERA 1280x1080x120 16TABLA", 1, "Estiba", 1, 0], "3500313": ["Envase Flint 225R", 38, "Envases", 54, 225], "3500431": ["Envase Flint 355R", 30, "Envases", 54, 355], "3500457": ["ESTIBA MADERA AZUC 1280x1080x130 18TABLA", 1, "Estiba", 1, 0], "3500476": ["Envase Marron 175R", 38, "Envases", 54, 175], "3500523": ["Envase Green Redds Apple 330R", 30, "Envases", 45, 330], "3500587": ["BBC BARRIL ACERO INOX DIN 30 LT", 1, "Barril", 9, 0], "3501218": ["CILINDRO CO2 20 kg VACIO", 1, "Cilindro", 1, 0], "3501226": ["BOTELLA MARRON 250 CC", 38, "Envases", 54, 250], "3500385": ["Envase Marron 355R", 30, "Envases", 54, 355], "3500206": ["CAJA PLAST. MARRON 500cc x 20", 1, "Caja", 45, 0], "3500312": ["ENVASE MARRON 350R Nueva", 30, "Envases", 54, 350], "3500482": ["Caja Plástica Café 330cc X 30 PALLET", 1, "Caja", 45, 0], "550186": ["Bom Estiba Madera 330cc 1280X1080X120", 1, "Estiba", 1, 0], "550187": ["Bom Estiba Cerv. Madera 1360 X 1150", 1, "Estiba", 1, 0], "3500008": ["XXXEnvase Marron 350R", 30, "Envases", 45, 350], "3500171": ["Envase Marron 500R", 18, "Envases", 45, 500], "3501539": ["BOTELLA MARRON 850 ML R", 13, "Envases", 36, 850], "3501430": ["ENVASE COSTENA BACANA 320CC R", 30, "Envases", 45, 320], "3503016": ["ENVASE MARRON BUDWEISER 250cc R", 38, "Envases", 54, 250], "3503437": ["ENVASE MARRON CLUB COL 330R REBOUNCE", 30, "Envases", 45, 330], "3503464": ["ENVASE FLINT 210 CORONITA REUSABLE", 0, "", 0, 0], "3503465": ["ENVASE FLINT 330 CORONA REUSABLE", 0, "", 0, 0]}, "cmv": {"921": "Venta", "922": "Venta", "927": "Retorno", "928": "Retorno"}, "soc": {}};
-// Parser del Rutero de Ventas (PDF exportado de tabla dinámica de Excel)
-const RT_COLS = {transporte:'t',placa:'p',solic:'s','orden de compra':'oc',establecimiento:'e',poblacion:'po',barrio:'b',pedido:'pe',entrega:'en',denominacion:'co',material:'m',denominacion2:'d','suma de cant':'c','suma de descuento2':'ds',hl:'hl','total a pagar':'tot'};
-const RT_DEFAULT = [['t',51.7],['p',71.5],['s',91.6],['oc',114.1],['e',143.8],['po',192.4],['b',225.5],['pe',266.8],['en',296.7],['co',324.2],['m',366.4],['d',408.7],['c',460.8],['ds',477.7],['hl',502.9],['tot',512]];
-function rtNorm(s){return s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\./g,'').trim().toLowerCase();}
-function rtNum(s){if(s==null)return 0;s=String(s).trim();if(!s||s[0]==='#')return 0;const n=Number(s.replace(/\./g,'').replace(',','.'));return isFinite(n)?n:0;}
-// pages: array de arrays de {str,x,y}
+// Parser del Rutero de Ventas (PDF exportado de tabla dinámica de Excel, o el mismo rutero en .xlsx)
+const RT_NAMES=[['t','transporte'],['p','placa'],['s','solic'],['oc','orden de compra'],['e','establecimiento'],['po','poblacion'],['b','barrio'],['pe','pedido'],['en','entrega'],['d','denominacion2'],['co','denominacion'],['m','material'],['c','suma de cant'],['ds','suma de descuento2'],['hl','hl'],['tot','total a pagar']];
+const RT_DEFAULT=[['t',51.7],['p',71.5],['s',91.6],['oc',114.1],['e',143.8],['po',192.4],['b',225.5],['pe',266.8],['en',296.7],['co',324.2],['m',366.4],['d',408.7],['c',460.8],['ds',477.7],['hl',502.9],['tot',512]];
+function rtNorm(s){return String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\./g,'').replace(/\s+/g,' ').trim().toLowerCase();}
+function rtNum(s){if(s==null)return 0;if(typeof s==='number')return s;s=String(s).trim();if(!s||s[0]==='#')return 0;const n=Number(s.replace(/\./g,'').replace(',','.'));return isFinite(n)?n:0;}
+// Agrupa los textos en renglones (tolerancia vertical) y en palabras (letras pegadas)
+function rtLines(items){
+  const its=items.filter(it=>it.str!=null&&it.str!=='').sort((a,b)=>b.y-a.y||a.x-b.x);const rows=[];let cur=null;
+  for(const it of its){if(!cur||cur.y0-it.y>1.2){cur={y0:it.y,items:[]};rows.push(cur);}cur.items.push(it);}
+  return rows.map(r=>{const s=r.items.sort((a,b)=>a.x-b.x);const words=[];let w=null;
+    for(const it of s){const wid=it.w||it.str.length*1.2;if(!it.str.trim()&&wid>2.5){w=null;continue;}// espacio ancho = separador de celdas
+      if(w&&it.x-w.end<1.0){w.str+=it.str;w.end=Math.max(w.end,it.x+wid);w.chars.push([it.x,it.str]);}
+      else{w={x:it.x,str:it.str,end:it.x+wid,chars:[[it.x,it.str]]};words.push(w);}}
+    return words.map(w=>({x:w.x,str:w.str,chars:w.chars})).filter(w=>w.str.trim()!=='');});
+}
+// Busca los títulos en el renglón de encabezado (aunque vengan letra por letra)
+function rtHeader(row){
+  const chars=[];for(const w of row){for(const [x,str] of w.chars){const n=str.length||1;for(let i=0;i<n;i++)chars.push([x+i*1.2,str[i]]);}chars.push([w.x,' ']);}chars.push([1e9,' ']);
+  let text='';const xs=[];for(const [x,ch] of chars){const c=rtNorm(ch)||(ch===' '?' ':'');if(ch===' '||c===' '){if(text&&text[text.length-1]!==' '){text+=' ';xs.push(x);}continue;}for(const k of c){text+=k;xs.push(x);}}
+  const found=[];const used=new Set();
+  for(const [k,name] of RT_NAMES){let from=0;while(true){const i=text.indexOf(name,from);if(i<0)break;const endOk=i+name.length>=text.length||!/[a-z0-9]/.test(text[i+name.length]);const startOk=i===0||text[i-1]===' ';
+      if(endOk&&startOk&&!used.has(i)){found.push([k,xs[i]]);for(let j=i;j<i+name.length;j++)used.add(j);break;}from=i+1;}}
+  return found.length>=10?found.sort((a,b)=>a[1]-b[1]):null;
+}
+// pages: array de arrays de {str,x,y,w}
 function parseRutero(pages){
-  let cols=null;
-  const lines=[];
-  for(const items of pages){
-    const byY=new Map();
-    for(const it of items){if(!it.str||!it.str.trim())continue;const k=Math.round(it.y*2)/2;if(!byY.has(k))byY.set(k,[]);byY.get(k).push(it);}
-    const ys=[...byY.keys()].sort((a,b)=>b-a);
-    for(const y of ys){const row=byY.get(y).sort((a,b)=>a.x-b.x);
-      if(!cols){const hdr=[];for(const it of row){const k=RT_COLS[rtNorm(it.str)];if(k)hdr.push([k,it.x]);}
-        if(hdr.length>=10){cols=hdr.sort((a,b)=>a[1]-b[1]);continue;}}
-      lines.push(row);}
-  }
+  let cols=null;const lines=[];
+  for(const items of pages){for(const row of rtLines(items)){if(!cols){const h=rtHeader(row);if(h){cols=h;continue;}}lines.push(row);}}
   if(!cols)cols=RT_DEFAULT;
-  const rows=[],clientes={},materiales={};
-  let cur={};
-  for(const row of lines){
-    const r={};
-    for(const it of row){let c=null;for(const [k,x] of cols){if(it.x>=x-1.5)c=k;}if(c)r[c]=r[c]?r[c]+' '+it.str.trim():it.str.trim();}
-    const t=r.t||'';
+  const colOf=(x,tol)=>{let c=null;for(const [k,hx] of cols){if(x>=hx-tol)c=k;}return c;};
+  const NUM=new Set(['t','s','pe','en','m']);
+  const recs=lines.map(row=>{const r={};
+    for(const w of row){// la palabra va a la columna donde empieza; si el texto se desborda sobre la siguiente columna, se corta ahí
+      const c0=colOf(w.x,3);if(!c0)continue;const parts=[[c0,'']];
+      for(const [x,str] of w.chars){const cx=x===w.x?c0:colOf(x,-0.5);const cc=cx&&cols.findIndex(z=>z[0]===cx)>cols.findIndex(z=>z[0]===parts[parts.length-1][0])?cx:parts[parts.length-1][0];
+        if(cc!==parts[parts.length-1][0])parts.push([cc,'']);const p=parts[parts.length-1];p[1]+=(p[1]&&str.length>1&&!/\s$/.test(p[1])?' ':'')+str;}
+      for(let [c,v] of parts){v=v.replace(/\s+/g,' ').trim();if(NUM.has(c)&&/\d/.test(v))v=v.replace(/^[^0-9]+/,'');if(!v)continue;r[c]=r[c]?r[c]+' '+v:v;}}
+    for(const c of NUM)if(r[c]&&r[c].includes(' ')){r[c]=r[c].split(' ').sort((x,y)=>y.length-x.length)[0];}
+    return r;});
+  return rutRecords(recs,cols!==RT_DEFAULT);
+}
+// Rutero en Excel: misma tabla dinámica exportada a .xlsx
+function parseRuteroTable(table){
+  const hi=table.findIndex(r=>{const n=r.map(rtNorm);return n.includes('transporte')&&n.includes('placa')&&n.some(x=>x==='solic');});if(hi<0)return null;
+  const h=table[hi].map(rtNorm);const ix={};for(const [k,name] of RT_NAMES){const i=h.indexOf(name);if(i>=0)ix[k]=i;}
+  const recs=table.slice(hi+1).map(r=>{const o={};for(const k in ix){const v=r[ix[k]];if(v!==''&&v!=null)o[k]=typeof v==='number'?v:String(v).trim();}if(o.t!=null)o.t=String(o.t);if(o.s!=null)o.s=String(o.s);if(o.m!=null)o.m=String(o.m);return o;});
+  return rutRecords(recs,true);
+}
+function rutRecords(recs,headerFound){
+  const rows=[],clientes={},materiales={};let cur={};
+  for(const r of recs){
+    const t=String(r.t||'');
     if(!/^\d{6,}$/.test(t))continue;
-    if((r.s||'').startsWith('Total'))continue;
+    if(String(r.s||'').startsWith('Total'))continue;
     if(!r.m)continue;
     if(t!==cur.t)cur={t};
-    if(r.s)cur={t,s:r.s};
-    if(r.pe){cur.oc=r.oc||'';cur.pe=r.pe;cur.en=r.en||'';cur.co=r.co||'';
-      if(cur.s&&!clientes[cur.s])clientes[cur.s]={n:r.e||'',po:(r.po||'').replace('#N/D',''),b:(r.b||'').replace('#N/D','')};}
-    if(r.d)materiales[r.m]=r.d;
-    rows.push({t,p:r.p||'',s:cur.s||'',oc:(cur.oc||'').replace('#N/D',''),pe:cur.pe||'',en:cur.en||'',m:r.m,c:rtNum(r.c),hl:rtNum(r.hl),tot:rtNum(r.tot)});
+    if(r.s)cur={t,s:String(r.s)};
+    if(r.pe){cur.oc=r.oc||'';cur.pe=String(r.pe);cur.en=String(r.en||'');cur.co=r.co||'';
+      if(cur.s&&!clientes[cur.s])clientes[cur.s]={n:String(r.e||''),po:String(r.po||'').replace('#N/D',''),b:String(r.b||'').replace('#N/D','')};}
+    if(r.d)materiales[r.m]=String(r.d);
+    rows.push({t,p:String(r.p||''),s:cur.s||'',oc:String(cur.oc||'').replace('#N/D',''),pe:cur.pe||'',en:cur.en||'',m:String(r.m),c:rtNum(r.c),hl:rtNum(r.hl),tot:rtNum(r.tot)});
   }
-  return {rows,clientes,materiales,headerFound:cols!==RT_DEFAULT};
+  return {rows,clientes,materiales,headerFound};
 }
 
 const $=id=>document.getElementById(id);
@@ -398,7 +425,7 @@ async function saveRut(fecha,archivo,cli){const prev=rutMeta.get(fecha);const me
   if(db){const n=await putBlob(`ruteros/${fecha}`,JSON.stringify(cli));if(prev&&prev.partes>n)await delBlob(`ruteros/${fecha}`,n,prev.partes);meta.partes=n;await db.doc(`ruteros/${fecha}`).set(meta);}
   rutMeta.set(fecha,meta);rut.set(fecha,{meta,cli});bump();}
 async function readPdf(file,onPage){const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;const pages=[];
-  for(let i=1;i<=doc.numPages;i++){const tc=await (await doc.getPage(i)).getTextContent();pages.push(tc.items.map(o=>({str:o.str,x:o.transform[4],y:o.transform[5]})));onPage(i,doc.numPages);}
+  for(let i=1;i<=doc.numPages;i++){const tc=await (await doc.getPage(i)).getTextContent();pages.push(tc.items.map(o=>({str:o.str,x:o.transform[4],y:o.transform[5],w:o.width})));onPage(i,doc.numPages);}
   return parseRutero(pages);}
 function fechaDeNombre(n){const m=n.match(/(\d{1,2})[-_.](\d{1,2})[-_.](\d{4})/);if(m)return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;const m2=n.match(/(\d{4})[-_.](\d{2})[-_.](\d{2})/);return m2?`${m2[1]}-${m2[2]}-${m2[3]}`:'';}
 
@@ -440,6 +467,7 @@ async function handleOne(f,li){
   for(const name of wb.SheetNames){const t=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:''});
     const l1=libro1(t);if(l1){Object.assign(P.mat,l1.mat);if(Object.keys(l1.cmv).length)P.cmv=l1.cmv;P.cli=l1.cli;P.cliN=Object.keys(l1.cli).length;bump();P.fuente.libro1=f.name+' · '+new Date().toLocaleDateString('es-CO');await saveParams();await saveClientes();
       return `Libro 1: ${Object.keys(l1.mat).length} materiales de envase, ${fmt(P.cliN)} clientes en el maestro`;}
+    const rr=parseRuteroTable(t);if(rr&&rr.rows.length){const fecha=fechaDeNombre(f.name)||$('fallbackDate').value;if(!fecha)throw new Error('no encontré la fecha en el nombre; elige la fecha del rutero y vuelve a cargarlo');const cli=resumenRutero(rr);await saveRut(fecha,f.name,cli);return `Rutero ${fecha} (Excel): ${Object.keys(cli).length} clientes`;}
     const l2=libro2(t);if(l2){P.soc=l2;bump();P.fuente.libro2=f.name+' · '+new Date().toLocaleDateString('es-CO');await saveSocios();return `Libro 2: ${Object.keys(l2).length} socios PMO`;}
     const rows=rowsFromTable(t);if(rows&&rows.length){const r=await saveRti(rows);return `RTI ${r.dias[0]} a ${r.dias[r.dias.length-1]}: ${fmt(rows.length)} líneas, ${r.nuevos} documentos nuevos${r.reemp?`, ${r.reemp} reemplazados`:''}`;}}
   throw new Error('no reconozco el archivo (esperaba rutero, RTI, Libro 1 o Libro 2)');
