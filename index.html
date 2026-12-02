@@ -148,6 +148,9 @@ table.nw td{white-space:nowrap}td.d{white-space:nowrap}
   .sheet.fit{overflow:visible}.cmain{overflow:hidden;border-radius:0 18px 18px 0}.side .chip{justify-content:flex-start;text-align:left;width:100%}.side .chip b{margin-left:auto}.side .sp{display:none}.side .seg{margin:2px 0 2px 2px}
   .side .note{padding:4px 2px!important}
   .sheet.fit .pv,.sheet.fit .pvt{width:min(1240px,calc(100vw - 2*max(2.5vw,16px) - 246px))}.cmain .canalbar{max-width:none}}
+.pctc{min-width:190px}.pbar{display:inline-block;vertical-align:middle;width:110px;height:10px;border-radius:6px;background:light-dark(#ece8df,#262b28);overflow:hidden;margin-right:10px}
+.pbar i{display:block;height:100%;border-radius:6px}.pbar i.v{background:#22a06b}.pbar i.a{background:var(--yel)}.pbar i.r{background:#e03a2a}
+.pctc b{font-variant-numeric:tabular-nums;font-weight:700}.pctc b.v{color:var(--grn)}.pctc b.a{color:light-dark(#9a7300,#f0c23a)}.pctc b.r{color:var(--red)}
 .canalbar{max-width:1240px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px 6px}
 .seg{font-size:11.5px;color:var(--mute);min-width:74px;font-weight:600;letter-spacing:.04em;text-transform:none}
 .chip{min-height:36px;padding:0 13px;border-radius:20px;background:var(--panel);color:var(--ink);border:1px solid var(--line);font-size:13.5px;font-weight:500}
@@ -530,9 +533,12 @@ const VIEWS={
     data:rows=>{const m=new Map();for(const r of filtQ(rows)){const k=r.cli+'|'+r.mat;let g=m.get(k);if(!g){g={cli:r.cli,nom:r.nom,pmo:r.pmo,canal:r.canal,mat:r.mat,txt:r.txt,f:r.factor,ven:0,ret:0,uv:'',ur:'',_p:new Set()};m.set(k,g);}
       if(r.mov==='Venta'){g.ven+=-r.und;if(r.und<0&&r.f>g.uv)g.uv=r.f;}else{g.ret+=r.und;if(r.und>0&&r.f>g.ur)g.ur=r.f;}if(r.pl)r.pl.split(', ').forEach(p=>g._p.add(p));}
       const st=$('fSt').value;return [...m.values()].map(g=>{const sal=g.ret-g.ven;return {...g,sal,cajas:g.f?sal/g.f:0,pl:[...g._p].join(', '),st:estatus(sal)};}).filter(g=>st?g.st===st:g.sal<0);},click:g=>{selCli=g.cli;setView('cliente',true);}},
-  envase:{cols:[['mat','Material'],['txt','Envase'],['tipo','Tipo'],['cli','Clientes','n'],['ven','Vendido','n'],['ret','Retornado','n'],['sal','Saldo','n'],['cajas','Saldo cajas','n',1],['hlv','HL venta','n',2],['hlr','HL retorno','n',2],['_bar','Venta vs retorno']],sort:'ven',
-    data:rows=>{const m=new Map();for(const r of rows){let g=m.get(r.mat);if(!g){g={mat:r.mat,txt:r.txt,tipo:r.tipo,f:r.factor,_c:new Set(),ven:0,ret:0,hlv:0,hlr:0};m.set(r.mat,g);}g._c.add(r.cli);r.mov==='Venta'?g.ven+=-r.und:g.ret+=r.und;g.hlv+=-r.hlv;g.hlr+=r.hlr;}
-      return [...m.values()].map(g=>({...g,cli:g._c.size,sal:g.ret-g.ven,cajas:g.f?(g.ret-g.ven)/g.f:0})).filter(g=>matchQ(g,Q(),['mat','txt','tipo']));}},
+  envase:{cols:[['txt','Envase'],['mat','Material'],['_pct','Cumplimiento 1 a 1'],['ven','Vendido','n'],['ret','Retornado','n'],['debe','Pendiente','n'],['cajasD','Pendiente cajas','n'],['cliD','Clientes que deben','n'],['cli','Clientes','n'],['pret','% retorno','n',1]],sort:'cump',dir:1,
+    data:rows=>{const m=new Map();for(const r of filtQ(rows)){let g=m.get(r.mat);if(!g){g={mat:r.mat,txt:r.txt,f:r.factor,_c:new Map(),ven:0,ret:0};m.set(r.mat,g);}
+        g._c.set(r.cli,(g._c.get(r.cli)||0)+r.und);r.mov==='Venta'?g.ven+=-r.und:g.ret+=r.und;}
+      return [...m.values()].map(g=>{let debe=0,cliD=0;for(const v of g._c.values())if(v<0){debe+=v;cliD++;}
+        const cump=g.ven?(g.ven+debe)/g.ven*100:100;return {mat:g.mat,txt:g.txt,ven:g.ven,ret:g.ret,debe,cajasD:g.f?debe/g.f:0,cliD,cli:g._c.size,cump,pret:g.ven?g.ret/g.ven*100:0};});},
+    note:'<b>Cumplimiento 1 a 1</b> = parte de lo vendido de esa referencia que cada cliente devolvió en la misma referencia. Lo que un cliente devuelve de más no tapa lo que otro debe. <b>Pendiente</b> = unidades que los clientes deben de esa referencia. <b>% retorno</b> = todo lo retornado ÷ todo lo vendido, sin cruzar por cliente; puede pasar de 100 %. Colores: verde desde 98 %, amarillo de 95 % a 98 %, rojo por debajo de 95 %.'},
   dia:{cols:[['f','Fecha'],['wk','Semana','n'],['cli','Clientes','n'],['ven','Vendido','n'],['ret','Retornado','n'],['sal','Saldo','n'],['hlv','HL venta','n',2],['hlr','HL retorno','n',2],['_bar','Venta vs retorno']],sort:'f',
     data:rows=>{const m=new Map();for(const r of filtQ(rows)){let g=m.get(r.f);if(!g){g={f:r.f,wk:r.wk,_c:new Set(),ven:0,ret:0,hlv:0,hlr:0};m.set(r.f,g);}g._c.add(r.cli);r.mov==='Venta'?g.ven+=-r.und:g.ret+=r.und;g.hlv+=-r.hlv;g.hlr+=r.hlr;}return [...m.values()].map(g=>({...g,cli:g._c.size,sal:g.ret-g.ven}));}},
   base:{cols:[['us','Usuario'],['cmv','CMv'],['hora','Hora'],['ce','Centro'],['alm','Alm.'],['ref','Referencia'],['mat','Material'],['txt','Texto breve de material'],['doc','Doc.material'],['clase','Texto de clase-mov.'],['cab','Txt.cabec.'],['cli','Cliente'],['umb','UMB'],['und','Unidades','n'],['fx','Fe.contab.'],['imp','Importe ML','n'],['hl','HL','n',5],['hlt','Hectolitros','n',3],['mes','Mes'],['mov','Movimiento'],['nom','Name Socio'],['wk','Week','n'],['dia','Día','n'],['hlr','HL Retorno','n',3],['hlv','HL Venta','n',3],['pmo','PMO ?'],['canal','Canal'],['pl','Placa (rutero)'],['cajas','Cajas','n',2]],sort:'f',
@@ -546,8 +552,9 @@ function setView(v,keep){view=v;sortKey=null;if(!keep)selCli=null;for(const b of
 function setRange(force){const fs=[...rti.keys()].sort();const all=fs.length?fs:[...rutMeta.keys()].sort();if(!all.length)return;const last=all[all.length-1],first=last.slice(0,8)+'01';
   if(force||!$('fDesde').value)$('fDesde').value=first;if(force||!$('fHasta').value)$('fHasta').value=last;}
 function cell(g,[k,,n,dec]){const v=g[k];if(k==='st')return `<td>${stTag(v)}</td>`;
+  if(k==='_pct'){const p=Math.max(0,Math.min(100,g.cump));const c=g.cump>=98?'v':g.cump>=95?'a':'r';return `<td class="pctc"><div class="pbar"><i class="${c}" style="width:${p.toFixed(1)}%"></i></div><b class="${c}">${esc(fmt(g.cump,1))}%</b></td>`;}
   if(k==='_bar'){const t=Math.max(g.ven+g.ret,1);return `<td style="min-width:120px"><div class="bar2"><i style="width:${(g.ven/t*100).toFixed(1)}%"></i><i style="width:${(g.ret/t*100).toFixed(1)}%"></i></div></td>`;}
-  const s=typeof v==='number'?fmt(v,dec||0):v;return `<td class="${n||''}${['f','ult','fx','hora'].includes(k)?' d':''}${typeof v==='number'&&v<0&&(k==='sal'||k==='salhl'||k==='dif'||k==='debe')?' neg':''}">${esc(s)}</td>`;}
+  let s=typeof v==='number'?fmt(v,dec||0):v;if(k==='pret'&&typeof v==='number')s+='%';return `<td class="${n||''}${['f','ult','fx','hora'].includes(k)?' d':''}${typeof v==='number'&&v<0&&(k==='sal'||k==='salhl'||k==='dif'||k==='debe')?' neg':''}">${esc(s)}</td>`;}
 function table(cols,data,{click,limit=500,stack=true,sk,sd}={}){
   const head=cols.map(([k,l,n])=>`<th class="${n||''}" data-k="${k}">${esc(l)}${sk===k?(sd>0?' ▲':' ▼'):''}</th>`).join('');
   const body=data.slice(0,limit).map((g,i)=>`<tr${click?` class="click" data-i="${i}"`:''}>${cols.map(c=>cell(g,c)).join('')}</tr>`).join('');
@@ -578,7 +585,7 @@ function refresh(){pstat();{const sh=$('view').parentElement;sh.classList.toggle
   data.sort((a,b)=>{const x=a[k],y=b[k];return (typeof x==='number'&&typeof y==='number'?x-y:String(x??'').localeCompare(String(y??''),'es',{numeric:true}))*dir;});
   lastData=data;
   let det='';if(view==='cliente'&&selCli)det=detalle(selCli);
-  $('view').innerHTML=det+(data.length?table(V.cols,data,{click:!!V.click,stack:view!=='base',sk:k,sd:dir}):'<div class="empty">Nada coincide con los filtros.</div>');
+  $('view').innerHTML=det+(data.length?table(V.cols,data,{click:!!V.click,stack:view!=='base',sk:k,sd:dir})+(V.note?`<p class="note">${V.note}</p>`:''):'<div class="empty">Nada coincide con los filtros.</div>');
 }
 function detalle(c){
   const rows=M.filter(r=>r.cli===c);if(!rows.length)return '';
@@ -747,7 +754,7 @@ $('view').addEventListener('click',async e=>{
   if(e.target.id==='bBackup'){loading(true,'Preparando respaldo…');await pool([...rti.keys()].map(f=>()=>ensureRaw(f)),fn=>fn());await pool([...rutMeta.keys()].map(f=>()=>ensureRut(f)),fn=>fn());loading(false);const all={version:3,params:{mat:P.mat,cmv:P.cmv,soc:P.soc,fuente:P.fuente,cli:P.cli},rti:[...rti.values()].map(d=>({fecha:d.meta.fecha,t:encR(d.raw)})),rut:[...rut.values()].map(d=>({meta:{fecha:d.meta.fecha,archivo:d.meta.archivo},cli:d.cli}))};saveFile('respaldo_rti.json',JSON.stringify(all),'application/json');return;}
   const del=e.target.closest('[data-del]');if(del){if(!del.dataset.armed){del.dataset.armed='1';del.textContent='¿Seguro? Toca otra vez';return;}
     const [k,f]=del.dataset.del.split('|');del.textContent='Borrando…';try{if(k==='rti')await delRti(f);else await delRut(f);}catch(err){banner('No se pudo borrar: '+(err.code||err.message));}refresh();return;}
-  const th=e.target.closest('th[data-k]');if(th&&!th.closest('.detail')){const k=th.dataset.k;if(k[0]==='_')return;if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=-1;}refresh();return;}
+  const th=e.target.closest('th[data-k]');if(th&&!th.closest('.detail')){let k=th.dataset.k;if(k==='_pct')k='cump';if(k[0]==='_')return;if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=-1;}refresh();return;}
   const tr=e.target.closest('tr.click');if(tr&&!tr.closest('.detail')&&VIEWS[view].click)VIEWS[view].click(lastData[+tr.dataset.i]);
 });
 $('view').addEventListener('change',async e=>{if(e.target.id!=='restore')return;const f=e.target.files[0];if(!f)return;
