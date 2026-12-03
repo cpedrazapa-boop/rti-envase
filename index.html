@@ -149,6 +149,12 @@ table.nw td{white-space:nowrap}td.d{white-space:nowrap}
   .side .note{padding:4px 2px!important}
   .sheet.fit .pv,.sheet.fit .pvt{width:min(1240px,calc(100vw - 2*max(2.5vw,16px) - 246px))}.cmain .canalbar{max-width:none}}
 .nov{color:var(--red);font-weight:600;white-space:nowrap}
+.est{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:20px;white-space:nowrap}
+.est.v{background:light-dark(#dff3e8,#123222);color:var(--grn)}.est.a{background:light-dark(#fdf1cf,#3a3011);color:light-dark(#8a6600,#f0c23a)}.est.r{background:light-dark(#fde5e0,#3a1c17);color:var(--red)}
+.envsum{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;padding:16px 18px;border-bottom:1px solid var(--line);background:var(--soft)}
+.envsum .es-main{display:flex;flex-direction:column;gap:2px;margin-right:12px}.envsum .es-pct{font:700 34px/1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums}
+.envsum .es-pct.v{color:var(--grn)}.envsum .es-pct.a{color:light-dark(#9a7300,#f0c23a)}.envsum .es-pct.r{color:var(--red)}.envsum .es-l{font-size:13px;color:var(--mute)}
+.envsum .es-k{display:flex;flex-direction:column}.envsum .es-k b{font:700 20px "Inter Tight",sans-serif;font-variant-numeric:tabular-nums}.envsum .es-k span{font-size:12.5px;color:var(--mute)}.envsum .es-k.neg b{color:var(--red)}
 .pctc{min-width:190px}.pbar{display:inline-block;vertical-align:middle;width:110px;height:10px;border-radius:6px;background:light-dark(#ece8df,#262b28);overflow:hidden;margin-right:10px}
 .pbar i{display:block;height:100%;border-radius:6px}.pbar i.v{background:#22a06b}.pbar i.a{background:var(--yel)}.pbar i.r{background:#e03a2a}
 .pctc b{font-variant-numeric:tabular-nums;font-weight:700}.pctc b.v{color:var(--grn)}.pctc b.a{color:light-dark(#9a7300,#f0c23a)}.pctc b.r{color:var(--red)}
@@ -534,12 +540,15 @@ const VIEWS={
     data:rows=>{const m=new Map();for(const r of filtQ(rows)){const k=r.cli+'|'+r.mat;let g=m.get(k);if(!g){g={cli:r.cli,nom:r.nom,pmo:r.pmo,canal:r.canal,mat:r.mat,txt:r.txt,f:r.factor,ven:0,ret:0,uv:'',ur:'',_p:new Set()};m.set(k,g);}
       if(r.mov==='Venta'){g.ven+=-r.und;if(r.und<0&&r.f>g.uv)g.uv=r.f;}else{g.ret+=r.und;if(r.und>0&&r.f>g.ur)g.ur=r.f;}if(r.pl)r.pl.split(', ').forEach(p=>g._p.add(p));}
       const st=$('fSt').value;return [...m.values()].map(g=>{const sal=g.ret-g.ven;return {...g,sal,cajas:g.f?sal/g.f:0,pl:[...g._p].join(', '),st:estatus(sal)};}).filter(g=>st?g.st===st:g.sal<0);},click:g=>{selCli=g.cli;setView('cliente',true);}},
-  envase:{cols:[['txt','Envase'],['mat','Material'],['_pct','Cumplimiento 1 a 1'],['ven','Vendido','n'],['ret','Retornado','n'],['debe','Pendiente','n'],['cajasD','Pendiente cajas','n'],['cliD','Clientes que deben','n'],['cli','Clientes','n'],['pret','% retorno','n',1]],sort:'cump',dir:1,
+  envase:{cols:[['txt','Envase'],['mat','Material'],['_est','Estatus'],['_pct','Cumplimiento 1 a 1'],['ven','Vendido','n'],['ret','Retornado','n'],['debe','Pendiente','n'],['cajasD','Pendiente cajas','n'],['cliD','Clientes que deben','n'],['cli','Clientes','n'],['pret','% retorno','n',1]],sort:'cump',dir:1,
     data:rows=>{const m=new Map();for(const r of filtQ(rows)){let g=m.get(r.mat);if(!g){g={mat:r.mat,txt:r.txt,f:r.factor,_c:new Map(),ven:0,ret:0};m.set(r.mat,g);}
         g._c.set(r.cli,(g._c.get(r.cli)||0)+r.und);r.mov==='Venta'?g.ven+=-r.und:g.ret+=r.und;}
       return [...m.values()].map(g=>{let debe=0,cliD=0;for(const v of g._c.values())if(v<0){debe+=v;cliD++;}
         const cump=g.ven?(g.ven+debe)/g.ven*100:100;return {mat:g.mat,txt:g.txt,ven:g.ven,ret:g.ret,debe,cajasD:g.f?debe/g.f:0,cliD,cli:g._c.size,cump,pret:g.ven?g.ret/g.ven*100:0};});},
-    note:'<b>Cumplimiento 1 a 1</b> = parte de lo vendido de esa referencia que cada cliente devolvió en la misma referencia. Lo que un cliente devuelve de más no tapa lo que otro debe. <b>Pendiente</b> = unidades que los clientes deben de esa referencia. <b>% retorno</b> = todo lo retornado ÷ todo lo vendido, sin cruzar por cliente; puede pasar de 100 %. Colores: verde desde 98 %, amarillo de 95 % a 98 %, rojo por debajo de 95 %.'},
+    foot:rows=>{const t={txt:'Total acumulado',mat:'',ven:0,ret:0,debe:0,cajasD:0,cli:new Set(),cliD:new Set()};for(const r of filtQ(rows)){r.mov==='Venta'?t.ven+=-r.und:t.ret+=r.und;}
+      const per=new Map();for(const r of filtQ(rows)){const k=r.cli+'|'+r.mat;per.set(k,(per.get(k)||0)+r.und);t.cli.add(r.cli);}for(const [k,v] of per)if(v<0){t.debe+=v;t.cliD.add(k.split('|')[0]);const f=matI(k.split('|')[1]).factor;if(f)t.cajasD+=v/f;}
+      return {...t,cli:t.cli.size,cliD:t.cliD.size,cump:t.ven?(t.ven+t.debe)/t.ven*100:100,pret:t.ven?t.ret/t.ven*100:0};},
+    note:'<b>Estatus</b>: Cumple desde 98 %, Alerta de 95 % a 98 %, Crítico por debajo de 95 %. <b>Cumplimiento 1 a 1</b> = parte de lo vendido de esa referencia que cada cliente devolvió en la misma referencia. Lo que un cliente devuelve de más no tapa lo que otro debe. <b>Pendiente</b> = unidades que los clientes deben de esa referencia. <b>% retorno</b> = todo lo retornado ÷ todo lo vendido, sin cruzar por cliente; puede pasar de 100 %. Colores: verde desde 98 %, amarillo de 95 % a 98 %, rojo por debajo de 95 %.'},
   dia:{cols:[['f','Fecha'],['wk','Semana','n'],['cli','Clientes','n'],['ven','Vendido','n'],['ret','Retornado','n'],['sal','Saldo','n'],['hlv','HL venta','n',2],['hlr','HL retorno','n',2],['_bar','Venta vs retorno']],sort:'f',
     data:rows=>{const m=new Map();for(const r of filtQ(rows)){let g=m.get(r.f);if(!g){g={f:r.f,wk:r.wk,_c:new Set(),ven:0,ret:0,hlv:0,hlr:0};m.set(r.f,g);}g._c.add(r.cli);r.mov==='Venta'?g.ven+=-r.und:g.ret+=r.und;g.hlv+=-r.hlv;g.hlr+=r.hlr;}return [...m.values()].map(g=>({...g,cli:g._c.size,sal:g.ret-g.ven}));}},
   base:{cols:[['us','Usuario'],['cmv','CMv'],['hora','Hora'],['ce','Centro'],['alm','Alm.'],['ref','Referencia'],['mat','Material'],['txt','Texto breve de material'],['doc','Doc.material'],['clase','Texto de clase-mov.'],['cab','Txt.cabec.'],['cli','Cliente'],['umb','UMB'],['und','Unidades','n'],['fx','Fe.contab.'],['imp','Importe ML','n'],['hl','HL','n',5],['hlt','Hectolitros','n',3],['mes','Mes'],['mov','Movimiento'],['nom','Name Socio'],['wk','Week','n'],['dia','Día','n'],['hlr','HL Retorno','n',3],['hlv','HL Venta','n',3],['pmo','PMO ?'],['canal','Canal'],['pl','Placa (rutero)'],['cajas','Cajas','n',2]],sort:'f',
@@ -553,13 +562,14 @@ function setView(v,keep){view=v;sortKey=null;if(!keep)selCli=null;for(const b of
 function setRange(force){const fs=[...rti.keys()].sort();const all=fs.length?fs:[...rutMeta.keys()].sort();if(!all.length)return;const last=all[all.length-1],first=last.slice(0,8)+'01';
   if(force||!$('fDesde').value)$('fDesde').value=first;if(force||!$('fHasta').value)$('fHasta').value=last;}
 function cell(g,[k,,n,dec]){const v=g[k];if(k==='st')return `<td>${stTag(v)}</td>`;
+  if(k==='_est'){const c=g.cump>=98?'v':g.cump>=95?'a':'r';return `<td><span class="est ${c}">${c==='v'?'Cumple':c==='a'?'Alerta':'Crítico'}</span></td>`;}
   if(k==='_pct'){const p=Math.max(0,Math.min(100,g.cump));const c=g.cump>=98?'v':g.cump>=95?'a':'r';return `<td class="pctc"><div class="pbar"><i class="${c}" style="width:${p.toFixed(1)}%"></i></div><b class="${c}">${esc(fmt(g.cump,1))}%</b></td>`;}
   if(k==='_bar'){const t=Math.max(g.ven+g.ret,1);return `<td style="min-width:120px"><div class="bar2"><i style="width:${(g.ven/t*100).toFixed(1)}%"></i><i style="width:${(g.ret/t*100).toFixed(1)}%"></i></div></td>`;}
   let s=typeof v==='number'?fmt(v,dec||0):v;if(k==='pret'&&typeof v==='number')s+='%';return `<td class="${n||''}${['f','ult','fx','hora'].includes(k)?' d':''}${typeof v==='number'&&v<0&&(k==='sal'||k==='salhl'||k==='dif'||k==='debe')?' neg':''}">${esc(s)}</td>`;}
-function table(cols,data,{click,limit=500,stack=true,sk,sd}={}){
+function table(cols,data,{click,limit=500,stack=true,sk,sd,foot}={}){
   const head=cols.map(([k,l,n])=>`<th class="${n||''}" data-k="${k}">${esc(l)}${sk===k?(sd>0?' ▲':' ▼'):''}</th>`).join('');
   const body=data.slice(0,limit).map((g,i)=>`<tr${click?` class="click" data-i="${i}"`:''}>${cols.map(c=>cell(g,c)).join('')}</tr>`).join('');
-  return `<div class="scroll"><table class="${stack?'stack':'nw'}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div><p class="note">${fmt(data.length)} fila(s)${data.length>limit?`; se muestran ${limit}, exporta para verlas todas`:''}.${click?' Toca un cliente para ver su detalle por envase y fecha.':''}</p>`;}
+  return `<div class="scroll"><table class="${stack?'stack':'nw'}"><thead><tr>${head}</tr></thead><tbody>${body}${foot?`<tr class="gt">${cols.map(c=>cell(foot,c)).join('')}</tr>`:''}</tbody></table></div><p class="note">${fmt(data.length)} fila(s)${data.length>limit?`; se muestran ${limit}, exporta para verlas todas`:''}.${click?' Toca un cliente para ver su detalle por envase y fecha.':''}</p>`;}
 
 function pstat(){const n=Object.keys(P.soc).length;$('pstat').innerHTML=`Parámetros: Libro 1 ${P.cliN?'<b class=ok>✓</b> '+fmt(P.cliN)+' clientes':'<b class=no>✗ falta</b>'} · Libro 2 ${n?'<b class=ok>✓</b> '+n+' socios PMO':'<b class=no>✗ falta</b>'}`;}
 function refresh(){pstat();{const sh=$('view').parentElement;sh.classList.toggle('fit',view==='canal'||view==='diario');}
@@ -586,7 +596,7 @@ function refresh(){pstat();{const sh=$('view').parentElement;sh.classList.toggle
   data.sort((a,b)=>{const x=a[k],y=b[k];return (typeof x==='number'&&typeof y==='number'?x-y:String(x??'').localeCompare(String(y??''),'es',{numeric:true}))*dir;});
   lastData=data;
   let det='';if(view==='cliente'&&selCli)det=detalle(selCli);
-  $('view').innerHTML=det+(data.length?table(V.cols,data,{click:!!V.click,stack:view!=='base',sk:k,sd:dir})+(V.note?`<p class="note">${V.note}</p>`:''):'<div class="empty">Nada coincide con los filtros.</div>');
+  $('view').innerHTML=det+(data.length?(view==='envase'?envSummary(data,V.foot(M)):'')+table(V.cols,data,{click:!!V.click,stack:view!=='base',sk:k,sd:dir,foot:V.foot?V.foot(M):null})+(V.note?`<p class="note">${V.note}</p>`:''):'<div class="empty">Nada coincide con los filtros.</div>');
 }
 function detalle(c){
   const rows=M.filter(r=>r.cli===c);if(!rows.length)return '';
@@ -688,6 +698,11 @@ function renderDiario(){
     <button class="chip" id="dOpenAll">Expandir todo</button><button class="chip" id="dCloseDays">Contraer días</button><button class="chip" id="dClose">Contraer clientes</button></div></aside><div class="cmain">`+
    (list.length?`<div class="scroll"><table class="pvt"><thead><tr><th>Name Socio</th><th>Fe.contab.</th><th>Texto breve de material</th><th class="n">Venta</th><th class="n">Retorno</th><th class="n">Total general</th><th class="n">Cajas</th></tr></thead><tbody>${H.join('')}<tr class="gt"><td colspan="3">Total general</td>${tots(sumG(list))}</tr></tbody></table></div>
    <p class="note">Toca ⊟ / ⊞ en el cliente o en la fecha para contraer o expandir, como en la tabla dinámica. Exportar baja una fila por cliente, día y envase con sus totales.</p>`:'<div class="empty">Nada coincide con los filtros.</div>')+'</div></div>';}
+function envSummary(data,t){const n={v:0,a:0,r:0};for(const g of data)n[g.cump>=98?'v':g.cump>=95?'a':'r']++;const c=t.cump>=98?'v':t.cump>=95?'a':'r';
+  const d1=$('fDesde').value,d2=$('fHasta').value,fd=x=>x?x.slice(8)+'/'+x.slice(5,7):'';
+  return `<div class="envsum"><div class="es-main"><span class="seg">Acumulado ${esc(fd(d1))} – ${esc(fd(d2))}</span><div class="es-pct ${c}">${esc(fmt(t.cump,1))}%</div><div class="es-l">cumplimiento 1 a 1 <span class="est ${c}">${c==='v'?'Cumple':c==='a'?'Alerta':'Crítico'}</span></div></div>
+   <div class="es-k"><b>${esc(fmt(t.ven))}</b><span>vendidas</span></div><div class="es-k"><b>${esc(fmt(t.ret))}</b><span>retornadas</span></div><div class="es-k neg"><b>${esc(fmt(t.debe))}</b><span>pendientes (${esc(fmt(t.cajasD))} cajas)</span></div>
+   <div class="es-k"><b>${esc(fmt(t.cliD))}</b><span>clientes deben</span></div><div class="es-k"><b><span class="est v">${n.v}</span> <span class="est a">${n.a}</span> <span class="est r">${n.r}</span></b><span>referencias Cumple / Alerta / Crítico</span></div></div>`;}
 function renderAdmin(){
   const fr=[...rti.keys()].sort().reverse(),fu=[...rutMeta.keys()].sort().reverse();
   const mats=Object.entries(P.mat).map(([k,v])=>({mat:k,txt:v[0],factor:factorCaja(v),tipo:v[2],est:v[3],cc:v[4],hl:v[4]/100000}));
