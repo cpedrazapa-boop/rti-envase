@@ -84,6 +84,8 @@ label.f{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:
 .lift{margin-top:-72px;position:relative}
 .filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;background:var(--panel);border-radius:18px;padding:16px 18px;box-shadow:var(--shadow);border:1px solid var(--line)}
 .filters .grow{flex:1 1 220px}
+.filters #fEnv{max-width:260px}
+.filters #lEnv.on select{border-color:var(--amber2);box-shadow:0 0 0 3px rgba(184,134,11,.18);font-weight:700}
 .tabs{display:flex;gap:4px;overflow-x:auto;margin:22px 0 0;padding:5px;background:light-dark(#e9e5db,#191d1b);border-radius:14px;width:max-content;max-width:100%}
 .tabs button{background:transparent;color:var(--mute);border:0;border-radius:10px;flex:none;min-height:38px;font-weight:500;font-size:14px}
 .tabs button:hover{color:var(--ink)}
@@ -252,6 +254,7 @@ tr.gt td{font-weight:700;border-top:2px solid var(--ink);font-family:"Inter Tigh
     <label class="f">Desde<input type="date" id="fDesde"></label>
     <label class="f">Hasta<input type="date" id="fHasta"></label>
     <label class="f grow">Buscar cliente, nombre, placa o envase<input type="search" id="fQ" placeholder="Ej. Deposito, COVEK723, Marron 330R"></label>
+    <label class="f" id="lEnv">Envase<select id="fEnv"><option value="">Todos</option></select></label>
     <label class="f">Canal<select id="fPmo"><option value="">Todos</option><option value="no">TAT</option><option value="si">SOCIOS</option></select></label>
     <label class="f">Estatus<select id="fSt"><option value="">Todos</option><option>Pendiente</option><option>Al día</option><option>Sobre-retorno</option></select></label>
     <button class="ghost" id="bExport">Exportar vista (CSV)</button>
@@ -509,12 +512,19 @@ function enrichInto(r,f){const m=matI(r.mat),c=cliI(r.cli),d=dayI(f);const mov=P
   o.q=(o.cli+' '+o.nom+' '+o.pl+' '+o.txt+' '+o.mat).toLowerCase();return o;}
 function dayE(f){const d=rti.get(f);if(!d||!d.agg)return null;caches();if(d.Ev!==ver){d.E=d.agg.map(r=>enrichInto(r,f));d.Ev=ver;}return d.E;}
 function dayRE(f){const d=rti.get(f);if(!d||!d.raw)return null;caches();if(d.REv!==ver){d.RE=d.raw.map(r=>{const o=enrichInto(r,f);o.us=r.us;o.hora=r.hora;o.ce=r.ce;o.alm=r.alm;o.ref=r.ref;o.doc=r.doc;o.cab=r.cab;o.imp=r.imp;o.q+=(' '+r.doc+' '+r.ref).toLowerCase();return o;});d.REv=ver;}return d.RE;}
-function collect(fn){const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999',pm=$('fPmo').value;const out=[];
+function collect(fn){const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999',pm=$('fPmo').value,em=$('fEnv').value;const out=[];const want=pm?(pm==='si'?'SOCIOS':'TAT'):'';
   for(const f of [...rti.keys()].sort()){if(!inR(f,d1,d2))continue;const rows=fn(f);if(!rows)continue;
-    if(!pm){for(const r of rows)out.push(r);}else{const want=pm==='si'?'SOCIOS':'TAT';for(const r of rows)if(r.canal===want)out.push(r);}}
+    if(!pm&&!em){for(const r of rows)out.push(r);}else{for(const r of rows)if((!want||r.canal===want)&&(!em||r.mat===em))out.push(r);}}
   return out;}
+let EOk='';// opciones del filtro de envase: materiales con movimiento en el rango
+function envOpts(){const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999';let n=0;for(const [f,d] of rti)if(d.agg&&inR(f,d1,d2))n++;
+  const k=[d1,d2,ver,n].join('|');const sel=$('fEnv');if(k===EOk)return;EOk=k;caches();
+  const ms=new Set();for(const [f,d] of rti){if(!d.agg||!inR(f,d1,d2))continue;for(const r of d.agg)ms.add(r.mat);}
+  const cur=sel.value;if(cur)ms.add(cur);
+  const L=[...ms].map(m=>[m,matI(m).txt||('Material '+m)]).sort((a,b)=>a[1].localeCompare(b[1],'es',{numeric:true}));
+  sel.innerHTML='<option value="">Todos</option>'+L.map(([m,t])=>`<option value="${esc(m)}">${esc(t)} · ${esc(m)}</option>`).join('');sel.value=cur;}
 const BC=new Map();// últimos conjuntos filtrados (para volver a un filtro sin recalcular)
-function build(){const d1=$('fDesde').value,d2=$('fHasta').value,pm=$('fPmo').value;let n=0;for(const [f,d] of rti)if(d.agg&&inR(f,d1||'0000',d2||'9999'))n++;
+function build(){const d1=$('fDesde').value,d2=$('fHasta').value,pm=$('fPmo').value+'/'+$('fEnv').value;let n=0;for(const [f,d] of rti)if(d.agg&&inR(f,d1||'0000',d2||'9999'))n++;
   const k=[d1,d2,pm,ver,n,rti.size].join('|');let m=BC.get(k);if(m){BC.delete(k);BC.set(k,m);return m;}
   m=collect(dayE);BC.set(k,m);while(BC.size>4)BC.delete(BC.keys().next().value);return m;}
 function rawReady(){const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999';for(const [f,d] of rti)if(inR(f,d1,d2)&&!d.raw)return false;return true;}
@@ -528,7 +538,7 @@ function clientes(rows){const cc=CLW.get(rows);if(cc&&cc.ver===ver)return cc.res
   const rb=rutBot();const res=[];
   for(const g of m.values()){const sal=g.ret-g.ven;const neg=[];let pos=false;for(const [k,v] of g._e){if(v<0)neg.push([k,v]);else if(v>0)pos=true;}neg.sort((a,b)=>a[1]-b[1]);
     const st=neg.length?'Pendiente':pos?'Sobre-retorno':'Al día';let debe=0;for(const x of neg)debe+=x[1];const refs=neg.map(([k,v])=>matI(k).txt+' '+fmt(v)).join(' · ');
-    const bot=rb.get(g.cli);res.push({...g,sal,debe,refs,salhl:g.hlr-g.hlv,pl:[...g._pl].join(', '),dias:g._f.size,st,rbot:bot==null?'':bot,dif:bot==null?'':g.ven-bot});}
+    const bot=$('fEnv').value?null:rb.get(g.cli);res.push({...g,sal,debe,refs,salhl:g.hlr-g.hlv,pl:[...g._pl].join(', '),dias:g._f.size,st,rbot:bot==null?'':bot,dif:bot==null?'':g.ven-bot});}
   CLW.set(rows,{ver,res});return res;}
 function rutBot(){const d1=$('fDesde').value||'0000',d2=$('fHasta').value||'9999',m=new Map();for(const [f,d] of rut){if(f<d1||f>d2)continue;for(const c in d.cli)m.set(c,(m.get(c)||0)+d.cli[c].bot);}return m;}
 function matchQ(g,q,keys){if(!q)return true;return keys.map(k=>g[k]).join(' ').toLowerCase().includes(q);}
@@ -573,7 +583,7 @@ function table(cols,data,{click,limit=500,stack=true,sk,sd,foot}={}){
   return `<div class="scroll"><table class="${stack?'stack':'nw'}"><thead><tr>${head}</tr></thead><tbody>${body}${foot?`<tr class="gt">${cols.map(c=>cell(foot,c)).join('')}</tr>`:''}</tbody></table></div><p class="note">${fmt(data.length)} fila(s)${data.length>limit?`; se muestran ${limit}, exporta para verlas todas`:''}.${click?' Toca un cliente para ver su detalle por envase y fecha.':''}</p>`;}
 
 function pstat(){const n=Object.keys(P.soc).length;$('pstat').innerHTML=`Parámetros: Libro 1 ${P.cliN?'<b class=ok>✓</b> '+fmt(P.cliN)+' clientes':'<b class=no>✗ falta</b>'} · Libro 2 ${n?'<b class=ok>✓</b> '+n+' socios PMO':'<b class=no>✗ falta</b>'}`;}
-function refresh(){pstat();{const sh=$('view').parentElement;sh.classList.toggle('fit',view==='canal'||view==='diario');}
+function refresh(){pstat();envOpts();$('lEnv').classList.toggle('on',!!$('fEnv').value);{const sh=$('view').parentElement;sh.classList.toggle('fit',view==='canal'||view==='diario');}
   const fr=[...rti.keys()].sort(),fu=[...rutMeta.keys()].sort();
   $('sub').textContent=fr.length||fu.length?`RTI: ${fr.length} día(s)${fr.length?` (${fr[0]} a ${fr[fr.length-1]})`:''} · Ruteros: ${fu.length} día(s) · Maestro de clientes: ${P.cliN?fmt(P.cliN):'sin cargar'}.`:'Aún no hay datos. Arrastra la descarga RTI de SAP y el rutero del día; la primera vez, carga también el Libro 1 y el Libro 2.';
   M=build();
@@ -744,7 +754,7 @@ document.addEventListener('dragover',ev=>{if(hasFiles(ev))ev.preventDefault();})
 document.addEventListener('dragleave',ev=>{if(!hasFiles(ev))return;dragN=Math.max(0,dragN-1);if(!dragN)dall.classList.remove('on');});
 document.addEventListener('drop',ev=>{if(!hasFiles(ev))return;ev.preventDefault();dragN=0;dall.classList.remove('on');if(!canUp())return;openUp(true);handleFiles([...ev.dataTransfer.files]);});
 $('file').addEventListener('change',ev=>{handleFiles([...ev.target.files]);ev.target.value='';});
-['fDesde','fHasta'].forEach(id=>$(id).addEventListener('change',go));['fPmo','fSt'].forEach(id=>$(id).addEventListener('change',refresh));
+['fDesde','fHasta'].forEach(id=>$(id).addEventListener('change',go));['fPmo','fSt','fEnv'].forEach(id=>$(id).addEventListener('change',refresh));
 let qt;$('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(refresh,250);});
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v);});
 $('bExport').addEventListener('click',()=>{if(view==='diario'){const cols=[['cli','Cliente'],['nom','Name Socio'],['canal','Canal'],['fx','Fe.contab.'],['pl','Placa'],['mat','Material'],['txt','Texto breve de material'],['ven','Venta'],['ret','Retorno'],['tot','Total general'],['cajas','Cajas']];const flat=[];
